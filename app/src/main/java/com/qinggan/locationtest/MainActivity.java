@@ -19,7 +19,9 @@ import android.widget.TextView;
 
 public class MainActivity extends Activity {
 
-    private TextView result;
+    private TextView tspResult;
+    private TextView amapResult;
+
     private Handler handler = new Handler();
     private IBinder tspBinder;
     private IBinder amapBinder;
@@ -46,7 +48,7 @@ public class MainActivity extends Activity {
         public void onServiceConnected(
                 ComponentName name, IBinder service) {
             tspBinder = service;
-            result.setText("青干原车定位已连接！\n正在读取位置……");
+            tspResult.setText("青干原车定位已连接！\n正在读取位置……");
             handler.removeCallbacks(autoReadTask);
             handler.post(autoReadTask);
         }
@@ -55,7 +57,7 @@ public class MainActivity extends Activity {
         public void onServiceDisconnected(ComponentName name) {
             tspBinder = null;
             handler.removeCallbacks(autoReadTask);
-            result.setText("青干定位服务断开。");
+            tspResult.setText("青干定位服务断开。");
         }
     };
 
@@ -70,17 +72,18 @@ public class MainActivity extends Activity {
                 String descriptor =
                         service.getInterfaceDescriptor();
 
-                result.setText(
-                        "高德服务连接成功！\n\n" +
-                        "组件：" + name.flattenToShortString() +
-                        "\n\nBinder 接口：\n" + descriptor +
-                        "\n\n注意：目前只确认连接成功，" +
-                        "还没有确认它能接收外部定位。"
+                amapResult.setText(
+                        "高德服务：已连接\n\n" +
+                        "组件：\n" + name.flattenToShortString() +
+                        "\n\nBinder 接口：\n" +
+                        (descriptor == null ? "未提供" : descriptor) +
+                        "\n\n当前仅确认服务连接，" +
+                        "尚未确认支持外部定位输入。"
                 );
             } catch (RemoteException e) {
-                result.setText(
-                        "高德已连接，但读取接口描述失败：\n" +
-                        e.toString()
+                amapResult.setText(
+                        "高德服务：已连接\n" +
+                        "读取接口描述失败：\n" + e.toString()
                 );
             }
         }
@@ -88,7 +91,7 @@ public class MainActivity extends Activity {
         @Override
         public void onServiceDisconnected(ComponentName name) {
             amapBinder = null;
-            result.setText("高德服务连接断开。");
+            amapResult.setText("高德服务：连接断开。");
         }
     };
 
@@ -100,18 +103,28 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(24, 24, 24, 24);
 
-        result = new TextView(this);
-        result.setTextSize(17);
-        result.setText("青干原车定位 + 高德服务连接检测");
-        layout.addView(result);
+        TextView title = new TextView(this);
+        title.setTextSize(20);
+        title.setText("青干原车定位 + 高德服务检测");
+        layout.addView(title);
 
         Button tspButton = new Button(this);
         tspButton.setText("连接并读取青干原车定位");
         layout.addView(tspButton);
 
+        tspResult = new TextView(this);
+        tspResult.setTextSize(16);
+        tspResult.setText("青干定位：尚未连接");
+        layout.addView(tspResult);
+
         Button amapButton = new Button(this);
         amapButton.setText("连接高德 AIDL 服务");
         layout.addView(amapButton);
+
+        amapResult = new TextView(this);
+        amapResult.setTextSize(16);
+        amapResult.setText("高德服务：尚未连接");
+        layout.addView(amapResult);
 
         setContentView(layout);
 
@@ -132,7 +145,7 @@ public class MainActivity extends Activity {
 
     private void connectTsp() {
         if (tspBound) {
-            result.setText("青干定位已经连接。");
+            tspResult.setText("青干定位连接请求已经发出。");
             return;
         }
 
@@ -147,18 +160,18 @@ public class MainActivity extends Activity {
                     intent, tspConnection, Context.BIND_AUTO_CREATE);
 
             if (!tspBound) {
-                result.setText("青干定位连接请求失败。");
+                tspResult.setText("青干定位连接请求失败。");
             } else {
-                result.setText("正在连接青干定位……");
+                tspResult.setText("正在连接青干定位……");
             }
         } catch (Exception e) {
-            result.setText("青干连接异常：\n" + e.toString());
+            tspResult.setText("青干连接异常：\n" + e.toString());
         }
     }
 
     private void connectAmap() {
         if (amapBound) {
-            result.setText("高德连接请求已经发出。");
+            amapResult.setText("高德连接请求已经发出，等待服务响应。");
             return;
         }
 
@@ -175,14 +188,12 @@ public class MainActivity extends Activity {
                     intent, amapConnection, Context.BIND_AUTO_CREATE);
 
             if (!amapBound) {
-                result.setText("系统没有找到可绑定的高德服务。");
+                amapResult.setText("系统没有找到可绑定的高德服务。");
             } else {
-                result.setText("已发出高德连接请求，等待响应……");
+                amapResult.setText("已发出高德连接请求，等待响应……");
             }
         } catch (Exception e) {
-            result.setText(
-                    "高德连接失败：\n" + e.toString()
-            );
+            amapResult.setText("高德连接失败：\n" + e.toString());
         }
     }
 
@@ -195,11 +206,10 @@ public class MainActivity extends Activity {
         try {
             data.writeInterfaceToken(TSP_DESCRIPTOR);
 
-            boolean ok = tspBinder.transact(
-                    0x25, data, reply, 0);
+            boolean ok = tspBinder.transact(0x25, data, reply, 0);
 
             if (!ok) {
-                result.setText("青干定位读取失败：事务不受支持。");
+                tspResult.setText("青干定位读取失败：事务不受支持。");
                 return;
             }
 
@@ -208,7 +218,7 @@ public class MainActivity extends Activity {
             int hasLocation = reply.readInt();
 
             if (hasLocation == 0) {
-                result.setText("青干服务已连接，但暂时没有定位数据。");
+                tspResult.setText("青干服务已连接，但暂时没有定位数据。");
                 return;
             }
 
@@ -216,28 +226,22 @@ public class MainActivity extends Activity {
                     Location.CREATOR.createFromParcel(reply);
 
             if (location == null) {
-                result.setText("读取到的定位为空。");
+                tspResult.setText("读取到的定位为空。");
                 return;
             }
 
-            result.setText(
+            tspResult.setText(
                     "青干原车定位读取成功！\n\n" +
                     "纬度：" + location.getLatitude() +
                     "\n经度：" + location.getLongitude() +
                     "\n精度：" + location.getAccuracy() + " 米" +
                     "\n速度：" + location.getSpeed() + " 米/秒" +
                     "\n来源：" + location.getProvider() +
-                    "\n时间：" + location.getTime() +
-                    "\n\n高德连接状态：" +
-                    (amapBinder != null &&
-                    amapBinder.isBinderAlive()
-                    ? "已连接" : "未连接")
+                    "\n时间：" + location.getTime()
             );
 
         } catch (Exception e) {
-            result.setText(
-                    "读取青干定位出错：\n" + e.toString()
-            );
+            tspResult.setText("读取青干定位出错：\n" + e.toString());
         } finally {
             data.recycle();
             reply.recycle();

@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -21,10 +23,23 @@ public class MainActivity extends Activity {
     private boolean bound = false;
     private boolean connected = false;
 
+    private final Handler handler =
+            new Handler(Looper.getMainLooper());
+
     private static final String DESCRIPTOR =
             "com.pateo.tsp.ITSPService";
 
     private static final int TRANSACTION_GET_LOCATION = 0x25;
+
+    private final Runnable autoReadTask = new Runnable() {
+        @Override
+        public void run() {
+            if (connected) {
+                readLocation();
+                handler.postDelayed(this, 1000);
+            }
+        }
+    };
 
     private final ServiceConnection connection =
             new ServiceConnection() {
@@ -38,16 +53,18 @@ public class MainActivity extends Activity {
 
             status.setText(
                     "TSP 服务连接成功！\n\n" +
-                    "正在读取原车定位……"
+                    "开始每秒自动读取原车定位……"
             );
 
-            readLocation();
+            handler.removeCallbacks(autoReadTask);
+            handler.post(autoReadTask);
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             connected = false;
             tspBinder = null;
+            handler.removeCallbacks(autoReadTask);
             status.setText("TSP 服务连接断开");
         }
     };
@@ -98,13 +115,15 @@ public class MainActivity extends Activity {
             }
 
             status.setText(
-                    "成功读取原车定位！\n\n" +
+                    "青干原车定位测试\n" +
+                    "状态：已连接，自动刷新中\n\n" +
                     "纬度：" + location.getLatitude() + "\n" +
                     "经度：" + location.getLongitude() + "\n" +
                     "精度：" + location.getAccuracy() + " 米\n" +
                     "速度：" + location.getSpeed() + " 米/秒\n" +
                     "来源：" + location.getProvider() + "\n" +
-                    "时间：" + location.getTime()
+                    "定位时间：" + location.getTime() + "\n\n" +
+                    "刷新频率：约每秒一次"
             );
 
         } catch (Exception e) {
@@ -180,6 +199,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+
+        handler.removeCallbacks(autoReadTask);
 
         if (bound) {
             unbindService(connection);

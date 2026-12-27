@@ -234,8 +234,12 @@ public class MainActivity extends Activity {
                     "青干原车定位读取成功！\n\n" +
                     "纬度：" + location.getLatitude() +
                     "\n经度：" + location.getLongitude() +
+                    "\n是否有精度：" + location.hasAccuracy() +
                     "\n精度：" + location.getAccuracy() + " 米" +
+                    "\n是否有速度：" + location.hasSpeed() +
                     "\n速度：" + location.getSpeed() + " 米/秒" +
+                    "\n是否有方向：" + location.hasBearing() +
+                    "\n方向：" + location.getBearing() +
                     "\n来源：" + location.getProvider() +
                     "\n时间：" + location.getTime()
             );

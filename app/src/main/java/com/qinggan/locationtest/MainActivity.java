@@ -2,211 +2,126 @@
 package com.qinggan.locationtest;
 
 import android.app.Activity;
-import android.os.Bundle;
-import android.os.IBinder;
-import android.os.Parcel;
-import android.os.Handler;
-import android.os.Looper;
-import android.content.ComponentName;
-import android.content.Context;
-import android.content.Intent;
-import android.content.ServiceConnection;
 import android.location.Location;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
 
-    private TextView status;
-    private IBinder tspBinder;
-    private boolean bound = false;
-    private boolean connected = false;
-
-    private final Handler handler =
-            new Handler(Looper.getMainLooper());
-
-    private static final String DESCRIPTOR =
-            "com.pateo.tsp.ITSPService";
-
-    private static final int TRANSACTION_GET_LOCATION = 0x25;
-
-    private final Runnable autoReadTask = new Runnable() {
-        @Override
-        public void run() {
-            if (connected) {
-                readLocation();
-                handler.postDelayed(this, 1000);
-            }
-        }
-    };
-
-    private final ServiceConnection connection =
-            new ServiceConnection() {
-
-        @Override
-        public void onServiceConnected(
-                ComponentName name, IBinder service) {
-
-            tspBinder = service;
-            connected = true;
-
-            status.setText(
-                    "TSP 服务连接成功！\n\n" +
-                    "开始每秒自动读取原车定位……"
-            );
-
-            handler.removeCallbacks(autoReadTask);
-            handler.post(autoReadTask);
-        }
-
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            connected = false;
-            tspBinder = null;
-            handler.removeCallbacks(autoReadTask);
-            status.setText("TSP 服务连接断开");
-        }
-    };
-
-    private void readLocation() {
-
-        if (!connected || tspBinder == null) {
-            status.setText("请先连接 TSP 服务");
-            return;
-        }
-
-        Parcel data = Parcel.obtain();
-        Parcel reply = Parcel.obtain();
-
-        try {
-            data.writeInterfaceToken(DESCRIPTOR);
-
-            boolean result = tspBinder.transact(
-                    TRANSACTION_GET_LOCATION,
-                    data,
-                    reply,
-                    0
-            );
-
-            if (!result) {
-                status.setText("服务不支持定位读取接口");
-                return;
-            }
-
-            reply.readException();
-
-            int hasLocation = reply.readInt();
-
-            if (hasLocation == 0) {
-                status.setText(
-                        "TSP 接口调用成功，\n" +
-                        "但当前没有定位数据。"
-                );
-                return;
-            }
-
-            Location location =
-                    Location.CREATOR.createFromParcel(reply);
-
-            if (location == null) {
-                status.setText("定位数据为空");
-                return;
-            }
-
-            status.setText(
-                    "青干原车定位测试\n" +
-                    "状态：已连接，自动刷新中\n\n" +
-                    "纬度：" + location.getLatitude() + "\n" +
-                    "经度：" + location.getLongitude() + "\n" +
-                    "精度：" + location.getAccuracy() + " 米\n" +
-                    "速度：" + location.getSpeed() + " 米/秒\n" +
-                    "来源：" + location.getProvider() + "\n" +
-                    "定位时间：" + location.getTime() + "\n\n" +
-                    "刷新频率：约每秒一次"
-            );
-
-        } catch (Exception e) {
-
-            status.setText(
-                    "读取失败：\n" +
-                    e.getClass().getName() + "\n" +
-                    String.valueOf(e.getMessage())
-            );
-
-        } finally {
-            data.recycle();
-            reply.recycle();
-        }
-    }
+    private TextView result;
+    private LocationManager locationManager;
+    private static final String TEST_PROVIDER = "qinggan_test";
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        locationManager = (LocationManager)
+                getSystemService(LOCATION_SERVICE);
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(24, 24, 24, 24);
 
-        status = new TextView(this);
-        status.setTextSize(17);
-        status.setText("青干 TSP 定位测试\n\n尚未连接");
-        layout.addView(status);
+        result = new TextView(this);
+        result.setTextSize(18);
+        result.setText("青干模拟定位检测\n\n点击下面按钮开始检测。");
+        layout.addView(result);
 
-        Button connectButton = new Button(this);
-        connectButton.setText("连接原车 TSP 服务");
-        layout.addView(connectButton);
-
-        Button readButton = new Button(this);
-        readButton.setText("重新读取定位");
-        layout.addView(readButton);
-
-        connectButton.setOnClickListener(v -> {
-
-            if (bound) {
-                status.setText("已经发起连接，请等待响应");
-                return;
-            }
-
-            Intent intent = new Intent();
-            intent.setComponent(new ComponentName(
-                    "com.pateo.tsp.service",
-                    "com.pateo.tsp.service.TSPService"
-            ));
-
-            try {
-                bound = bindService(
-                        intent,
-                        connection,
-                        Context.BIND_AUTO_CREATE
-                );
-
-                status.setText(bound
-                        ? "连接请求已发出，等待响应……"
-                        : "连接请求失败");
-
-            } catch (Exception e) {
-                status.setText(
-                        "连接异常：\n" + e.toString()
-                );
-            }
-        });
-
-        readButton.setOnClickListener(v -> readLocation());
+        Button button = new Button(this);
+        button.setText("开始检测模拟定位");
+        layout.addView(button);
 
         setContentView(layout);
+
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                testMockLocation();
+            }
+        });
     }
 
-    @Override
-    protected void onDestroy() {
+    private void testMockLocation() {
+        result.setText("正在检测，请稍候……");
 
-        handler.removeCallbacks(autoReadTask);
+        boolean created = false;
 
-        if (bound) {
-            unbindService(connection);
-            bound = false;
+        try {
+            // 清理上次可能遗留的测试提供者
+            try {
+                locationManager.removeTestProvider(TEST_PROVIDER);
+            } catch (Exception ignored) {
+            }
+
+            // 创建独立测试定位源，不替换真实 GPS
+            locationManager.addTestProvider(
+                    TEST_PROVIDER,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true,
+                    true,
+                    1,
+                    1
+            );
+
+            created = true;
+
+            locationManager.setTestProviderEnabled(
+                    TEST_PROVIDER, true);
+
+            // 写入一组固定测试坐标
+            Location testLocation =
+                    new Location(TEST_PROVIDER);
+
+            testLocation.setLatitude(31.2304);
+            testLocation.setLongitude(121.4737);
+            testLocation.setAccuracy(10.0f);
+            testLocation.setTime(
+                    System.currentTimeMillis());
+            testLocation.setElapsedRealtimeNanos(
+                    SystemClock.elapsedRealtimeNanos());
+
+            locationManager.setTestProviderLocation(
+                    TEST_PROVIDER, testLocation);
+
+            result.setText(
+                    "检测成功！\n\n" +
+                    "系统允许创建模拟定位源。\n\n" +
+                    "测试纬度：31.2304\n" +
+                    "测试经度：121.4737\n\n" +
+                    "注意：这只是模拟定位权限测试，" +
+                    "还没有接入青干实时定位，也没有接入高德。"
+            );
+
+        } catch (SecurityException e) {
+            result.setText(
+                    "检测失败：系统拒绝模拟定位权限。\n\n" +
+                    "原因：当前应用没有获得系统模拟定位授权。\n\n" +
+                    "错误：" + e.toString()
+            );
+
+        } catch (Exception e) {
+            result.setText(
+                    "检测出现异常：\n\n" + e.toString()
+            );
+
+        } finally {
+            if (created) {
+                try {
+                    locationManager.removeTestProvider(
+                            TEST_PROVIDER);
+                } catch (Exception ignored) {
+                }
+            }
         }
-
-        super.onDestroy();
     }
 }

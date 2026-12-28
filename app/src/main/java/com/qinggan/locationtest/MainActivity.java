@@ -5,169 +5,275 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
-import android.os.RemoteException;
 import android.os.Handler;
-import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
+import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.location.Location;
-import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.graphics.Typeface;
-import android.os.SystemClock;
+import android.graphics.Color;
+import android.widget.ScrollView;
 
 import java.io.File;
 import java.io.FileWriter;
 import java.io.BufferedWriter;
-import java.lang.reflect.Method;
+import java.io.IOException;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String DESCRIPTOR =
-            "com.pateo.tsp.ITSPService";
-
-    private static final int TRANSACTION_GET_LOCATION = 37;
-
-    private IBinder tspBinder;
-    private boolean connected = false;
-
-    private Handler handler = new Handler();
-
     private TextView statusText;
     private TextView locationText;
-    private TextView recordText;
-
+    private TextView amapText;
     private Button startButton;
     private Button stopButton;
 
-    private BufferedWriter writer;
-    private File logFile;
+    private final Handler handler = new Handler();
+
+    private IBinder tspBinder;
+    private IBinder amapBinder;
+    private IBinder setterBinder;
+
+    private boolean tspBound = false;
+    private boolean amapBound = false;
     private boolean recording = false;
 
-    private double previousLat = Double.NaN;
-    private double previousLon = Double.NaN;
-    private long previousChangeElapsed = 0;
+    private BufferedWriter writer;
+    private File csvFile;
 
-    private long recordCount = 0;
+    private double previousLat = 0;
+    private double previousLon = 0;
+    private boolean hasPreviousLocation = false;
+    private long previousChangeTime = -1;
 
     private final Runnable pollTask = new Runnable() {
         @Override
         public void run() {
-            readLocation();
+            readVehicleLocation();
             handler.postDelayed(this, 1000);
         }
     };
 
-    private final ServiceConnection connection =
+    private final ServiceConnection tspConnection =
             new ServiceConnection() {
-
         @Override
-        public void onServiceConnected(
-                ComponentName name, IBinder service) {
+        public void onServiceConnected(ComponentName name,
+                                       IBinder service) {
             tspBinder = service;
-            connected = true;
             statusText.setText("青干定位服务：已连接");
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             tspBinder = null;
-            connected = false;
-            statusText.setText("青干定位服务：连接断开");
+            statusText.setText("青干定位服务：已断开");
+        }
+    };
+
+    private final ServiceConnection amapConnection =
+            new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name,
+                                       IBinder service) {
+            amapBinder = service;
+            amapText.setText("高德服务：已连接，正在获取 ISetter");
+            getAmapSetter();
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            amapBinder = null;
+            setterBinder = null;
+            amapText.setText("高德服务：已断开");
         }
     };
 
     @Override
-    public void onCreate(Bundle savedInstanceState) {
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        buildScreen();
-
-        Intent intent = new Intent();
-        intent.setComponent(new ComponentName(
-                "com.pateo.tsp.service",
-                "com.pateo.tsp.service.TSPService"
-        ));
-
-        boolean result = bindService(
-                intent, connection, Context.BIND_AUTO_CREATE);
-
-        statusText.setText(result
-                ? "正在连接青干定位服务……"
-                : "连接请求失败");
+        createInterface();
+        bindTspService();
+        bindAmapService();
 
         handler.post(pollTask);
     }
 
-    private void buildScreen() {
+    private void createInterface() {
         ScrollView scroll = new ScrollView(this);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(22, 22, 22, 22);
-
-        TextView title = new TextView(this);
-        title.setText("青干原车定位记录");
-        title.setTextSize(24);
-        title.setTypeface(null, Typeface.BOLD);
-        root.addView(title);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(24, 24, 24, 24);
+        layout.setBackgroundColor(Color.WHITE);
 
         statusText = new TextView(this);
-        statusText.setTextSize(17);
-        statusText.setPadding(0, 20, 0, 20);
-        root.addView(statusText);
+        statusText.setTextColor(Color.BLACK);
+        statusText.setTextSize(18);
+        statusText.setText("青干定位服务：正在连接");
+        layout.addView(statusText);
+
+        amapText = new TextView(this);
+        amapText.setTextColor(Color.BLACK);
+        amapText.setTextSize(18);
+        amapText.setText("高德服务：正在连接");
+        layout.addView(amapText);
 
         locationText = new TextView(this);
-        locationText.setTextSize(17);
-        locationText.setText("等待定位数据……");
-        root.addView(locationText);
+        locationText.setTextColor(Color.BLACK);
+        locationText.setTextSize(16);
+        locationText.setText("正在读取原车定位...");
+        layout.addView(locationText);
 
         startButton = new Button(this);
         startButton.setText("开始记录");
-        root.addView(startButton);
+        layout.addView(startButton);
 
         stopButton = new Button(this);
         stopButton.setText("停止记录");
-        stopButton.setEnabled(false);
-        root.addView(stopButton);
+        layout.addView(stopButton);
 
-        recordText = new TextView(this);
-        recordText.setTextSize(15);
-        recordText.setPadding(0, 20, 0, 10);
-        root.addView(recordText);
+        startButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startRecording();
+            }
+        });
 
-        startButton.setOnClickListener(v -> startRecording());
-        stopButton.setOnClickListener(v -> stopRecording());
+        stopButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stopRecording();
+            }
+        });
 
-        scroll.addView(root);
+        scroll.addView(layout);
         setContentView(scroll);
     }
 
-    private Location getCurrentLocation() {
-        if (tspBinder == null || !tspBinder.isBinderAlive()) {
-            return null;
+    private void bindTspService() {
+        try {
+            Intent intent = new Intent();
+            intent.setComponent(new ComponentName(
+                    "com.pateo.tsp.service",
+                    "com.pateo.tsp.service.TSPService"
+            ));
+
+            tspBound = bindService(
+                    intent,
+                    tspConnection,
+                    BIND_AUTO_CREATE
+            );
+
+            if (!tspBound) {
+                statusText.setText("青干定位服务：绑定失败");
+            }
+        } catch (Exception e) {
+            statusText.setText("青干连接异常：" + e.getMessage());
+        }
+    }
+
+    private void bindAmapService() {
+        try {
+            Intent intent = new Intent();
+            intent.setComponent(new ComponentName(
+                    "com.autonavi.amapautoclone",
+                    "com.autonavi.amapauto.adapter.internal.AmapAutoService"
+            ));
+
+            amapBound = bindService(
+                    intent,
+                    amapConnection,
+                    BIND_AUTO_CREATE
+            );
+
+            if (!amapBound) {
+                amapText.setText("高德服务：绑定失败");
+            }
+        } catch (Exception e) {
+            amapText.setText("高德连接异常：" + e.getMessage());
+        }
+    }
+
+    private void getAmapSetter() {
+        if (amapBinder == null) {
+            amapText.setText("高德服务 Binder 不可用");
+            return;
         }
 
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();
 
         try {
-            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeInterfaceToken(
+                    "com.autonavi.amapauto.adapter.IAmapAutoService"
+            );
 
-            boolean sent = tspBinder.transact(
-                    TRANSACTION_GET_LOCATION,
+            boolean result = amapBinder.transact(
+                    3,
                     data,
                     reply,
                     0
             );
 
-            if (!sent) {
-                return null;
+            if (!result) {
+                amapText.setText("高德已连接，但获取 ISetter 失败");
+                return;
+            }
+
+            reply.readException();
+            setterBinder = reply.readStrongBinder();
+
+            if (setterBinder != null) {
+                String descriptor = setterBinder.getInterfaceDescriptor();
+                amapText.setText(
+                        "高德服务：已连接\n" +
+                        "ISetter：获取成功\n" +
+                        "接口：" + descriptor + "\n" +
+                        "当前仅测试连接，未发送定位"
+                );
+            } else {
+                amapText.setText(
+                        "高德服务：已连接\nISetter：返回为空"
+                );
+            }
+
+        } catch (Exception e) {
+            setterBinder = null;
+            amapText.setText(
+                    "高德服务已连接\n获取 ISetter 异常：" +
+                    e.getMessage()
+            );
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private void readVehicleLocation() {
+        if (tspBinder == null) {
+            return;
+        }
+
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+
+        try {
+            data.writeInterfaceToken(
+                    "com.pateo.tsp.ITSPService"
+            );
+
+            boolean result = tspBinder.transact(
+                    37,
+                    data,
+                    reply,
+                    0
+            );
+
+            if (!result) {
+                return;
             }
 
             reply.readException();
@@ -175,176 +281,186 @@ public class MainActivity extends Activity {
             int present = reply.readInt();
 
             if (present == 0) {
-                return null;
+                return;
             }
 
-            return Location.CREATOR.createFromParcel(reply);
+            Location location =
+                    Location.CREATOR.createFromParcel(reply);
+
+            if (location == null) {
+                return;
+            }
+
+            displayLocation(location);
+
+            if (recording) {
+                writeLocation(location);
+            }
 
         } catch (Exception e) {
-            statusText.setText("读取失败：" + e.getMessage());
-            return null;
+            statusText.setText(
+                    "青干定位读取异常：" + e.getMessage()
+            );
         } finally {
             data.recycle();
             reply.recycle();
         }
     }
 
-    private void readLocation() {
-        if (!connected) {
-            return;
-        }
+    private void displayLocation(Location location) {
+        String text =
+                "纬度：" + location.getLatitude() + "\n" +
+                "经度：" + location.getLongitude() + "\n" +
+                "精度：" + location.getAccuracy() + " 米\n" +
+                "速度：" + location.getSpeed() + " 米/秒\n" +
+                "方向：" + location.getBearing() + "\n" +
+                "来源：" + location.getProvider() + "\n" +
+                "定位时间：" + location.getTime();
 
-        Location loc = getCurrentLocation();
-
-        if (loc == null) {
-            locationText.setText("暂时没有读取到定位数据");
-            return;
-        }
-
-        double lat = loc.getLatitude();
-        double lon = loc.getLongitude();
-
-        locationText.setText(
-                "纬度：" + lat +
-                "\n经度：" + lon +
-                "\n精度：" + loc.getAccuracy() + " 米" +
-                "\n速度：" + loc.getSpeed() + " 米/秒" +
-                "\n方向：" + loc.getBearing() +
-                "\n来源：" + loc.getProvider() +
-                "\n定位时间：" + loc.getTime()
-        );
-
-        if (recording) {
-            saveLocation(loc);
-        }
-    }
-
-    private boolean getFlag(Location loc, String methodName) {
-        try {
-            Method method = Location.class.getMethod(methodName);
-            return (Boolean) method.invoke(loc);
-        } catch (Exception e) {
-            return false;
-        }
+        locationText.setText(text);
     }
 
     private void startRecording() {
-        try {
-            File dir = getExternalFilesDir(null);
+        if (recording) {
+            return;
+        }
 
-            if (dir == null) {
-                dir = getFilesDir();
+        try {
+            File directory = getExternalFilesDir(null);
+
+            if (directory == null) {
+                directory = getFilesDir();
             }
 
-            logFile = new File(dir, "qinggan_location.csv");
+            csvFile = new File(
+                    directory,
+                    "qinggan_location.csv"
+            );
 
             writer = new BufferedWriter(
-                    new FileWriter(logFile, false));
+                    new FileWriter(csvFile, false)
+            );
 
             writer.write(
-                "system_time_ms,location_time_ms,latitude,longitude," +
-                "accuracy,has_accuracy,speed,has_speed,bearing," +
-                "has_bearing,altitude,has_altitude,provider," +
-                "distance_m,coordinate_change_interval_ms,coordinate_changed"
+                    "system_time_ms,location_time_ms,latitude,longitude," +
+                    "accuracy,has_accuracy,speed,has_speed,bearing," +
+                    "has_bearing,altitude,has_altitude,provider," +
+                    "distance_m,coordinate_change_interval_ms," +
+                    "coordinate_changed"
             );
+
             writer.newLine();
             writer.flush();
 
-            previousLat = Double.NaN;
-            previousLon = Double.NaN;
-            previousChangeElapsed = 0;
-            recordCount = 0;
+            previousLat = 0;
+            previousLon = 0;
+            hasPreviousLocation = false;
+            previousChangeTime = -1;
 
             recording = true;
-            startButton.setEnabled(false);
-            stopButton.setEnabled(true);
 
-            recordText.setText("正在记录……\n文件：" +
-                    logFile.getAbsolutePath());
+            startButton.setText("正在记录");
+            statusText.setText(
+                    "青干定位服务：已连接\n记录文件：" +
+                    csvFile.getAbsolutePath()
+            );
 
         } catch (Exception e) {
-            recordText.setText("创建记录文件失败：" + e.getMessage());
+            statusText.setText(
+                    "开始记录失败：" + e.getMessage()
+            );
         }
     }
 
-    private void saveLocation(Location loc) {
-        if (writer == null) return;
-
-        long now = System.currentTimeMillis();
-        long elapsed = SystemClock.elapsedRealtime();
-
-        double lat = loc.getLatitude();
-        double lon = loc.getLongitude();
-
-        boolean changed = false;
-        double distance = 0;
-        long changeInterval = -1;
-
-        if (!Double.isNaN(previousLat)) {
-            float[] results = new float[1];
-
-            Location.distanceBetween(
-                    previousLat, previousLon,
-                    lat, lon, results);
-
-            distance = results[0];
-
-            if (lat != previousLat || lon != previousLon) {
-                changed = true;
-
-                if (previousChangeElapsed > 0) {
-                    changeInterval =
-                            elapsed - previousChangeElapsed;
-                }
-
-                previousChangeElapsed = elapsed;
-                previousLat = lat;
-                previousLon = lon;
-            }
-        } else {
-            previousLat = lat;
-            previousLon = lon;
-            previousChangeElapsed = elapsed;
+    private void writeLocation(Location location) {
+        if (writer == null) {
+            return;
         }
 
         try {
-            writer.write(String.format(Locale.US,
-                    "%d,%d,%.10f,%.10f,%.3f,%b,%.3f,%b,%.3f,%b,%.3f,%b,\"%s\",%.3f,%d,%b",
-                    now,
-                    loc.getTime(),
+            long systemTime = System.currentTimeMillis();
+            long locationTime = location.getTime();
+
+            double lat = location.getLatitude();
+            double lon = location.getLongitude();
+
+            boolean hasAccuracy = location.hasAccuracy();
+            boolean hasSpeed = location.hasSpeed();
+            boolean hasBearing = location.hasBearing();
+            boolean hasAltitude = location.hasAltitude();
+
+            float accuracy = location.getAccuracy();
+            float speed = location.getSpeed();
+            float bearing = location.getBearing();
+            double altitude = location.getAltitude();
+
+            double distance = 0;
+            long changeInterval = -1;
+            boolean changed = false;
+
+            if (hasPreviousLocation) {
+                float[] results = new float[1];
+
+                Location.distanceBetween(
+                        previousLat,
+                        previousLon,
+                        lat,
+                        lon,
+                        results
+                );
+
+                distance = results[0];
+
+                if (lat != previousLat || lon != previousLon) {
+                    changed = true;
+
+                    if (previousChangeTime >= 0) {
+                        changeInterval =
+                                systemTime - previousChangeTime;
+                    }
+
+                    previousChangeTime = systemTime;
+                }
+            }
+
+            previousLat = lat;
+            previousLon = lon;
+            hasPreviousLocation = true;
+
+            String provider = location.getProvider();
+            if (provider == null) {
+                provider = "";
+            }
+
+            String line = String.format(
+                    Locale.US,
+                    "%d,%d,%.10f,%.10f,%.3f,%s,%.3f,%s,%.3f,%s,%.3f,%s,\"%s\",%.3f,%d,%s",
+                    systemTime,
+                    locationTime,
                     lat,
                     lon,
-                    loc.getAccuracy(),
-                    getFlag(loc, "hasAccuracy"),
-                    loc.getSpeed(),
-                    getFlag(loc, "hasSpeed"),
-                    loc.getBearing(),
-                    getFlag(loc, "hasBearing"),
-                    loc.getAltitude(),
-                    getFlag(loc, "hasAltitude"),
-                    loc.getProvider() == null ? "" : loc.getProvider(),
+                    accuracy,
+                    hasAccuracy,
+                    speed,
+                    hasSpeed,
+                    bearing,
+                    hasBearing,
+                    altitude,
+                    hasAltitude,
+                    provider,
                     distance,
                     changeInterval,
                     changed
-            ));
+            );
 
+            writer.write(line);
             writer.newLine();
             writer.flush();
 
-            recordCount++;
-
-            recordText.setText(
-                    "记录状态：正在记录" +
-                    "\n记录条数：" + recordCount +
-                    "\n本次坐标变化：" + String.format(Locale.US, "%.2f", distance) + " 米" +
-                    "\n坐标是否变化：" + (changed ? "是" : "否") +
-                    "\n变化间隔：" +
-                    (changeInterval < 0 ? "首次记录" : changeInterval + " 毫秒") +
-                    "\n保存位置：" + logFile.getAbsolutePath()
-            );
-
         } catch (Exception e) {
-            recordText.setText("写入失败：" + e.getMessage());
+            statusText.setText(
+                    "写入记录失败：" + e.getMessage()
+            );
         }
     }
 
@@ -358,31 +474,41 @@ public class MainActivity extends Activity {
                 writer = null;
             }
 
-            recordText.setText(
-                    "记录已停止" +
-                    "\n总记录数：" + recordCount +
-                    "\n文件位置：" +
-                    (logFile == null ? "" : logFile.getAbsolutePath())
+            startButton.setText("开始记录");
+
+            if (csvFile != null) {
+                statusText.setText(
+                        "记录已停止\n文件：" +
+                        csvFile.getAbsolutePath()
+                );
+            } else {
+                statusText.setText("记录已停止");
+            }
+
+        } catch (IOException e) {
+            statusText.setText(
+                    "停止记录异常：" + e.getMessage()
             );
-
-        } catch (Exception e) {
-            recordText.setText("关闭记录失败：" + e.getMessage());
         }
-
-        startButton.setEnabled(true);
-        stopButton.setEnabled(false);
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(pollTask);
+        stopRecording();
 
-        if (recording) {
-            stopRecording();
+        if (tspBound) {
+            try {
+                unbindService(tspConnection);
+            } catch (Exception ignored) {
+            }
         }
 
-        if (connected) {
-            unbindService(connection);
+        if (amapBound) {
+            try {
+                unbindService(amapConnection);
+            } catch (Exception ignored) {
+            }
         }
 
         super.onDestroy();

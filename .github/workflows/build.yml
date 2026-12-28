@@ -15,6 +15,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check AndroidManifest XML
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          path = "app/src/main/AndroidManifest.xml"
+          print("Checking:", path)
+          with open(path, "rb") as f:
+              content = f.read()
+          print("File size:", len(content), "bytes")
+          print("First 20 bytes:", repr(content[:20]))
+          try:
+              ET.fromstring(content)
+              print("XML syntax: OK")
+          except ET.ParseError as e:
+              print("XML syntax ERROR:", e)
+              raise
+          PY
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -35,7 +53,7 @@ jobs:
           /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

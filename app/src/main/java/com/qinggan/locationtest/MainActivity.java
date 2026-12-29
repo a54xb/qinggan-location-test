@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
                         recordStateText.setText("记录状态：正在记录");
                         recordText.setText("记录文件：" +
                                 message.substring("开始记录：".length()));
+
                     } else if (message.contains("记录已停止")) {
                         recordStateText.setText("记录状态：已停止");
                     }
@@ -80,7 +81,7 @@ public class MainActivity extends Activity {
 
                 locationText.setText(String.format(
                         Locale.US,
-                        "纬度：%.10f\n经度：%.10f\n精度：%.1f米\n速度：%.3f米/秒\n方向：%.3f\n来源：%s\n定位时间：%d",
+                        "纬度：%.10f\n经度：%.10f\n精度：%.1f米\n原始速度值：%.3f（单位待确认）\n方向：%.3f\n来源：%s\n定位时间：%d",
                         lat,
                         lon,
                         accuracy,

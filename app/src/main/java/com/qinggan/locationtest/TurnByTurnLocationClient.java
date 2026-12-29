@@ -1,10 +1,9 @@
-
 package com.qinggan.locationtest;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.ComponentName;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -21,8 +20,11 @@ public class TurnByTurnLocationClient {
     private static final String SERVICE_PACKAGE =
             "com.qinggan.systemservice";
 
-    private static final String SERVICE_CLASS =
-            "com.qinggan.systemservice.turnbyturn.TurnByTurnInfoService";
+    private static final String SERVICE_ACTION =
+            "android.intent.action.START_TURNBYTURN_SERVICE";
+
+    private static final String SERVICE_CATEGORY =
+            "android.intent.category.TurnByTurnInfo";
 
     private static final int TRANSACTION_REGISTER = 4;
     private static final int TRANSACTION_UNREGISTER = 5;
@@ -34,7 +36,6 @@ public class TurnByTurnLocationClient {
     private boolean bound;
     private boolean registered;
 
-    // 新版独立 ID，不与旧版冲突
     private final String callbackId =
             "qinggan_location_test_3";
 
@@ -65,16 +66,14 @@ public class TurnByTurnLocationClient {
 
     public void connect() {
         if (bound) {
-            status("原车定位服务正在连接或已连接");
+            status("原车 TurnByTurn 绑定请求已发出，等待 Binder");
             return;
         }
 
         try {
-            Intent intent = new Intent();
-            intent.setComponent(new ComponentName(
-                    SERVICE_PACKAGE,
-                    SERVICE_CLASS
-            ));
+            Intent intent = new Intent(SERVICE_ACTION);
+            intent.addCategory(SERVICE_CATEGORY);
+            intent.setPackage(SERVICE_PACKAGE);
 
             bound = context.bindService(
                     intent,
@@ -83,8 +82,8 @@ public class TurnByTurnLocationClient {
             );
 
             status(bound
-                    ? "正在连接原车 TurnByTurn 服务"
-                    : "原车 TurnByTurn 服务绑定失败");
+                    ? "已请求原车 TurnByTurn 服务，等待 Binder"
+                    : "原车 TurnByTurn 服务绑定请求失败");
 
         } catch (Exception e) {
             bound = false;
@@ -101,7 +100,23 @@ public class TurnByTurnLocationClient {
                 IBinder binder
         ) {
             serviceBinder = binder;
-            status("原车 TurnByTurn 服务已连接");
+
+            if (binder == null) {
+                status("原车服务回调成功，但 Binder 为空");
+                return;
+            }
+
+            String descriptor;
+
+            try {
+                descriptor = binder.getInterfaceDescriptor();
+            } catch (Exception e) {
+                descriptor = "读取失败：" + e.getMessage();
+            }
+
+            status("已取得原车 Binder，接口：" + descriptor
+                    + "；正在注册定位回调");
+
             registerCallback();
         }
 
@@ -112,6 +127,20 @@ public class TurnByTurnLocationClient {
             serviceBinder = null;
             registered = false;
             status("原车 TurnByTurn 服务已断开");
+        }
+
+        @Override
+        public void onBindingDied(ComponentName name) {
+            serviceBinder = null;
+            registered = false;
+            status("原车 TurnByTurn 绑定已失效");
+        }
+
+        @Override
+        public void onNullBinding(ComponentName name) {
+            serviceBinder = null;
+            registered = false;
+            status("原车 TurnByTurn 返回空绑定");
         }
     };
 
@@ -145,6 +174,8 @@ public class TurnByTurnLocationClient {
                 data.readString();
                 data.readString();
                 data.readString();
+
+                status("已收到原车导航信息回调");
                 return true;
             }
 
@@ -180,7 +211,10 @@ public class TurnByTurnLocationClient {
                                 extra
                         );
                     }
+
+                    status("已收到原车定位回调");
                 }
+
                 return true;
             }
 
@@ -189,7 +223,12 @@ public class TurnByTurnLocationClient {
                 return true;
             }
 
-            return super.onTransact(code, data, reply, flags);
+            return super.onTransact(
+                    code,
+                    data,
+                    reply,
+                    flags
+            );
         }
     };
 
@@ -216,7 +255,7 @@ public class TurnByTurnLocationClient {
             );
 
             if (!handled) {
-                status("原车定位回调注册失败：服务未处理请求");
+                status("Binder 未处理定位注册请求，transaction=4");
                 return;
             }
 
@@ -225,8 +264,8 @@ public class TurnByTurnLocationClient {
 
             registered = true;
 
-            status("原车定位注册调用已返回，结果码：" +
-                    resultCode + "，等待实际定位回调");
+            status("定位回调注册请求已返回，结果码："
+                    + resultCode + "；等待实际定位数据");
 
         } catch (Exception e) {
             registered = false;
@@ -278,6 +317,7 @@ public class TurnByTurnLocationClient {
                 context.unbindService(connection);
             } catch (Exception ignored) {
             }
+
             bound = false;
         }
 

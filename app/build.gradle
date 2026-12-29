@@ -1,3 +1,4 @@
+
 plugins {
     id 'com.android.application'
 }
@@ -7,11 +8,11 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.qinggan.locationtest2'
+        applicationId 'com.qinggan.locationtest3'
         minSdk 23
         targetSdk 23
-        versionCode 3
-        versionName '1.2'
+        versionCode 1
+        versionName '1.0'
     }
 
     compileOptions {

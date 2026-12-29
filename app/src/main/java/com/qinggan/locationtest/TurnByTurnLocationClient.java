@@ -34,8 +34,9 @@ public class TurnByTurnLocationClient {
     private boolean bound;
     private boolean registered;
 
+    // 新版独立 ID，不与旧版冲突
     private final String callbackId =
-            "qinggan_location_test_2";
+            "qinggan_location_test_3";
 
     public interface Listener {
         void onStatus(String message);
@@ -222,8 +223,6 @@ public class TurnByTurnLocationClient {
             reply.readException();
             int resultCode = reply.readInt();
 
-            // 已完成 Binder 注册调用；退出时尝试注销。
-            // 实际注册是否成功，以后续是否收到定位回调验证。
             registered = true;
 
             status("原车定位注册调用已返回，结果码：" +

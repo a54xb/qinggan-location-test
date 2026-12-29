@@ -22,7 +22,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.1 | Build 27";
+    private static final String VERSION_TEXT = "V1.3 | Build 39";
 
     private TextView statusText;
     private TextView amapText;
@@ -71,26 +71,20 @@ public class MainActivity extends Activity {
 
                 double lat = intent.getDoubleExtra("latitude", 0);
                 double lon = intent.getDoubleExtra("longitude", 0);
-                float accuracy = intent.getFloatExtra("accuracy", 0);
-                float speed = intent.getFloatExtra("speed", 0);
-                float bearing = intent.getFloatExtra("bearing", 0);
-
-                String provider =
-                        intent.getStringExtra("provider");
-
-                long time =
-                        intent.getLongExtra("location_time", 0);
+                double rawLon = intent.getDoubleExtra("raw_longitude", 0);
+                double rawLat = intent.getDoubleExtra("raw_latitude", 0);
+                float accuracy = intent.getFloatExtra("accuracy_raw", 0);
+                int speed = intent.getIntExtra("speed_raw", 0);
+                int bearing = intent.getIntExtra("bearing_raw", 0);
+                double altitude = intent.getDoubleExtra("altitude_raw", 0);
+                String guideState = intent.getStringExtra("guide_state");
+                long timestamp = intent.getLongExtra("location_time_raw", 0);
 
                 locationText.setText(String.format(
                         Locale.US,
-                        "纬度：%.10f\n经度：%.10f\n精度：%.1f米\n原始速度值：%.3f（单位待确认）\n方向：%.3f\n来源：%s\n定位时间：%d",
-                        lat,
-                        lon,
-                        accuracy,
-                        speed,
-                        bearing,
-                        provider == null ? "未知" : provider,
-                        time
+                        "原车定位回调已收到\\n纬度：%.10f\\n经度：%.10f\\n原始经度：%.10f\\n原始纬度：%.10f\\n精度原始值：%.3f\\n速度原始值：%d\\n方向原始值：%d\\n海拔原始值：%.3f\\n原车时间戳：%d\\n导航状态：%s\\n以上单位暂不换算",
+                        lat, lon, rawLon, rawLat, accuracy, speed, bearing,
+                        altitude, timestamp, guideState == null ? "" : guideState
                 ));
             }
         }

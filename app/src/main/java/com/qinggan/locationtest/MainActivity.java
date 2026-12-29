@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
 
                 locationText.setText(String.format(
                         Locale.US,
-                        "原车定位回调已收到\\n纬度：%.10f\\n经度：%.10f\\n原始经度：%.10f\\n原始纬度：%.10f\\n精度原始值：%.3f\\n速度原始值：%d\\n方向原始值：%d\\n海拔原始值：%.3f\\n原车时间戳：%d\\n导航状态：%s\\n以上单位暂不换算",
+                        "原车定位回调已收到\n纬度：%.10f\n经度：%.10f\n原始经度：%.10f\n原始纬度：%.10f\n精度原始值：%.3f\n速度原始值：%d\n方向原始值：%d\n海拔原始值：%.3f\n原车时间戳：%d\n导航状态：%s\n以上单位暂不换算",
                         lat, lon, rawLon, rawLat, accuracy, speed, bearing,
                         altitude, timestamp, guideState == null ? "" : guideState
                 ));

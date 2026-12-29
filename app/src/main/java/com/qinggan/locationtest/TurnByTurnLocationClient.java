@@ -1,3 +1,4 @@
+
 package com.qinggan.locationtest;
 
 import android.content.Context;
@@ -36,8 +37,7 @@ public class TurnByTurnLocationClient {
     private boolean bound;
     private boolean registered;
 
-    private final String callbackId =
-            "qinggan_location_test_3";
+    private final String callbackId = "qinggan_location_test_4";
 
     public interface Listener {
         void onStatus(String message);
@@ -121,26 +121,10 @@ public class TurnByTurnLocationClient {
         }
 
         @Override
-        public void onServiceDisconnected(
-                ComponentName name
-        ) {
+        public void onServiceDisconnected(ComponentName name) {
             serviceBinder = null;
             registered = false;
             status("原车 TurnByTurn 服务已断开");
-        }
-
-        @Override
-        public void onBindingDied(ComponentName name) {
-            serviceBinder = null;
-            registered = false;
-            status("原车 TurnByTurn 绑定已失效");
-        }
-
-        @Override
-        public void onNullBinding(ComponentName name) {
-            serviceBinder = null;
-            registered = false;
-            status("原车 TurnByTurn 返回空绑定");
         }
     };
 
@@ -223,12 +207,7 @@ public class TurnByTurnLocationClient {
                 return true;
             }
 
-            return super.onTransact(
-                    code,
-                    data,
-                    reply,
-                    flags
-            );
+            return super.onTransact(code, data, reply, flags);
         }
     };
 

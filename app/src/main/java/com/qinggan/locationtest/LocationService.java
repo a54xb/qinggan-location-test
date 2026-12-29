@@ -6,15 +6,13 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
-import android.content.ComponentName;
-import android.content.ServiceConnection;
 import android.os.IBinder;
 import android.os.Binder;
-import android.os.Parcel;
 import android.os.Handler;
 import android.os.Looper;
 import android.location.Location;
 import android.os.Build;
+import android.content.Context;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -41,48 +39,11 @@ public class LocationService extends Service {
     private final Handler handler =
             new Handler(Looper.getMainLooper());
 
-    private IBinder tspBinder;
-    private boolean tspBound = false;
-    private boolean recording = false;
-    private boolean running = false;
+    private TurnByTurnLocationClient turnByTurnClient;
 
+    private boolean recording = false;
     private BufferedWriter writer;
     private File csvFile;
-
-    private double previousLat;
-    private double previousLon;
-    private boolean hasPreviousLocation;
-    private long previousChangeTime = -1;
-
-    private final Runnable pollTask = new Runnable() {
-        @Override
-        public void run() {
-            if (!running) {
-                return;
-            }
-
-            readVehicleLocation();
-            handler.postDelayed(this, 1000);
-        }
-    };
-
-    private final ServiceConnection tspConnection =
-            new ServiceConnection() {
-
-        @Override
-        public void onServiceConnected(
-                ComponentName name, IBinder service) {
-
-            tspBinder = service;
-            sendStatus("青干定位服务：已连接");
-        }
-
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            tspBinder = null;
-            sendStatus("青干定位服务：已断开");
-        }
-    };
 
     @Override
     public void onCreate() {
@@ -90,12 +51,47 @@ public class LocationService extends Service {
 
         startForeground(
                 NOTIFICATION_ID,
-                createNotification("正在启动原车定位服务")
+                createNotification("正在连接原车定位服务")
         );
 
-        running = true;
-        bindTspService();
-        handler.post(pollTask);
+        turnByTurnClient = new TurnByTurnLocationClient(
+                getApplicationContext(),
+                new TurnByTurnLocationClient.Listener() {
+
+            @Override
+            public void onStatus(String message) {
+                handler.post(() -> sendStatus(message));
+            }
+
+            @Override
+            public void onLocation(
+                    long timestamp,
+                    int bearing,
+                    int speed,
+                    double longitude,
+                    double latitude,
+                    double rawLatitude,
+                    double rawLongitude,
+                    double altitude,
+                    float accuracy,
+                    String extra
+            ) {
+                handler.post(() -> processVehicleLocation(
+                        timestamp,
+                        bearing,
+                        speed,
+                        longitude,
+                        latitude,
+                        rawLatitude,
+                        rawLongitude,
+                        altitude,
+                        accuracy,
+                        extra
+                ));
+            }
+        });
+
+        turnByTurnClient.connect();
     }
 
     @Override
@@ -107,8 +103,10 @@ public class LocationService extends Service {
 
             if (ACTION_START_RECORDING.equals(action)) {
                 startRecording();
+
             } else if (ACTION_STOP_RECORDING.equals(action)) {
                 stopRecording();
+
             } else if (ACTION_STOP_SERVICE.equals(action)) {
                 stopRecording();
                 stopSelf();
@@ -120,7 +118,8 @@ public class LocationService extends Service {
 
     private Notification createNotification(String message) {
 
-        Intent openIntent = new Intent(this, MainActivity.class);
+        Intent openIntent =
+                new Intent(this, MainActivity.class);
 
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
 
@@ -140,7 +139,9 @@ public class LocationService extends Service {
                 new Notification.Builder(this)
                         .setContentTitle("青干原车定位测试")
                         .setContentText(message)
-                        .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                        .setSmallIcon(
+                                android.R.drawable.ic_menu_mylocation
+                        )
                         .setContentIntent(pendingIntent)
                         .setOngoing(true);
 
@@ -148,6 +149,7 @@ public class LocationService extends Service {
     }
 
     private void updateNotification(String message) {
+
         NotificationManager manager =
                 (NotificationManager)
                         getSystemService(NOTIFICATION_SERVICE);
@@ -160,151 +162,71 @@ public class LocationService extends Service {
         }
     }
 
-    private void bindTspService() {
-        try {
-            Intent intent = new Intent();
+    private void processVehicleLocation(
+            long timestamp,
+            int bearing,
+            int speed,
+            double longitude,
+            double latitude,
+            double rawLatitude,
+            double rawLongitude,
+            double altitude,
+            float accuracy,
+            String extra
+    ) {
 
-            intent.setComponent(new ComponentName(
-                    "com.pateo.tsp.service",
-                    "com.pateo.tsp.service.TSPService"
-            ));
-
-            tspBound = bindService(
-                    intent,
-                    tspConnection,
-                    BIND_AUTO_CREATE
-            );
-
-            if (!tspBound) {
-                sendStatus("青干定位服务：绑定失败");
-            }
-
-        } catch (Exception e) {
-            sendStatus("青干连接异常：" + e.getMessage());
-        }
-    }
-
-    private void readVehicleLocation() {
-
-        if (tspBinder == null) {
+        if (latitude == 0.0 && longitude == 0.0) {
             return;
         }
 
-        Parcel data = Parcel.obtain();
-        Parcel reply = Parcel.obtain();
+        Location location = new Location("turnbyturn");
 
-        String rawHex = "";
+        location.setTime(timestamp);
+        location.setLatitude(latitude);
+        location.setLongitude(longitude);
 
-        try {
-            data.writeInterfaceToken(
-                    "com.pateo.tsp.ITSPService"
-            );
-
-            boolean result = tspBinder.transact(
-                    37,
-                    data,
-                    reply,
-                    0
-            );
-
-            if (!result) {
-                return;
-            }
-
-            byte[] raw = reply.marshall();
-            rawHex = bytesToHex(raw);
-
-            reply.setDataPosition(0);
-            reply.readException();
-
-            int present = reply.readInt();
-
-            if (present == 0) {
-                return;
-            }
-
-            Location location =
-                    Location.CREATOR.createFromParcel(reply);
-
-            if (location == null) {
-                return;
-            }
-
-            Intent update =
-                    new Intent(ACTION_LOCATION_UPDATE);
-
-            update.setPackage(getPackageName());
-
-            update.putExtra(
-                    "latitude",
-                    location.getLatitude()
-            );
-
-            update.putExtra(
-                    "longitude",
-                    location.getLongitude()
-            );
-
-            update.putExtra(
-                    "speed",
-                    location.getSpeed()
-            );
-
-            update.putExtra(
-                    "bearing",
-                    location.getBearing()
-            );
-
-            update.putExtra(
-                    "accuracy",
-                    location.getAccuracy()
-            );
-
-            update.putExtra(
-                    "provider",
-                    location.getProvider()
-            );
-
-            update.putExtra(
-                    "location_time",
-                    location.getTime()
-            );
-
-            update.putExtra("raw_hex", rawHex);
-
-            sendBroadcast(update);
-
-            if (recording) {
-                writeLocation(location, rawHex);
-            }
-
-        } catch (Exception e) {
-            sendStatus("定位读取异常：" + e.getMessage());
-        } finally {
-            data.recycle();
-            reply.recycle();
-        }
-    }
-
-    private String bytesToHex(byte[] bytes) {
-
-        if (bytes == null) {
-            return "";
+        if (accuracy >= 0) {
+            location.setAccuracy(accuracy);
         }
 
-        StringBuilder builder = new StringBuilder();
-
-        for (int i = 0; i < bytes.length; i++) {
-            builder.append(
-                    String.format(
-                            Locale.US,
-                            "%02X",
-                            bytes[i] & 0xFF
-                    )
-            );
+        if (speed >= 0) {
+            location.setSpeed((float) speed);
         }
 
-        return builder.toString();
+        if (bearing >= 0) {
+            location.setBearing((float) bearing);
+        }
+
+        location.setAltitude(altitude);
+
+        Intent update =
+                new Intent(ACTION_LOCATION_UPDATE);
+
+        update.setPackage(getPackageName());
+
+        update.putExtra("latitude", latitude);
+        update.putExtra("longitude", longitude);
+        update.putExtra("speed", (float) speed);
+        update.putExtra("bearing", (float) bearing);
+        update.putExtra("accuracy", accuracy);
+        update.putExtra("provider", "TurnByTurn");
+        update.putExtra("location_time", timestamp);
+
+        update.putExtra("raw_latitude", rawLatitude);
+        update.putExtra("raw_longitude", rawLongitude);
+        update.putExtra("altitude", altitude);
+        update.putExtra("extra", extra == null ? "" : extra);
+
+        sendBroadcast(update);
+
+        if (recording) {
+            writeLocation(
+                    location,
+                    rawLatitude,
+                    rawLongitude,
+                    extra
+            );
+        }
     }
 
     private void startRecording() {
@@ -345,15 +267,9 @@ public class LocationService extends Service {
             }
 
             writer.flush();
-
-            previousLat = 0;
-            previousLon = 0;
-            hasPreviousLocation = false;
-            previousChangeTime = -1;
-
             recording = true;
 
-            updateNotification("正在后台记录原车定位");
+            updateNotification("正在后台记录原车 TurnByTurn 定位");
 
             sendStatus(
                     "开始记录：" + csvFile.getAbsolutePath()
@@ -361,11 +277,25 @@ public class LocationService extends Service {
 
         } catch (Exception e) {
             sendStatus("开始记录失败：" + e.getMessage());
+
+            try {
+                if (writer != null) {
+                    writer.close();
+                }
+            } catch (Exception ignored) {
+            }
+
+            writer = null;
+            recording = false;
         }
     }
 
     private void writeLocation(
-            Location location, String rawHex) {
+            Location location,
+            double rawLatitude,
+            double rawLongitude,
+            String extra
+    ) {
 
         if (writer == null) {
             return;
@@ -374,14 +304,9 @@ public class LocationService extends Service {
         try {
             long systemTime = System.currentTimeMillis();
 
-            double lat = location.getLatitude();
-            double lon = location.getLongitude();
+            String provider = "TurnByTurn";
 
-            String provider = location.getProvider();
-
-            if (provider == null) {
-                provider = "";
-            }
+            String extraText = extra == null ? "" : extra;
 
             String line = String.format(
                     Locale.US,
@@ -389,8 +314,8 @@ public class LocationService extends Service {
                     "%.3f,%s,%.3f,%s,%.3f,%s,\"%s\",\"%s\"",
                     systemTime,
                     location.getTime(),
-                    lat,
-                    lon,
+                    location.getLatitude(),
+                    location.getLongitude(),
                     location.getAccuracy(),
                     location.hasAccuracy(),
                     location.getSpeed(),
@@ -400,7 +325,7 @@ public class LocationService extends Service {
                     location.getAltitude(),
                     location.hasAltitude(),
                     provider,
-                    rawHex
+                    extraText.replace("\"", "\"\"")
             );
 
             writer.write(line);
@@ -452,16 +377,11 @@ public class LocationService extends Service {
     @Override
     public void onDestroy() {
 
-        running = false;
-
-        handler.removeCallbacks(pollTask);
         stopRecording();
 
-        if (tspBound) {
-            try {
-                unbindService(tspConnection);
-            } catch (Exception ignored) {
-            }
+        if (turnByTurnClient != null) {
+            turnByTurnClient.disconnect();
+            turnByTurnClient = null;
         }
 
         stopForeground(true);

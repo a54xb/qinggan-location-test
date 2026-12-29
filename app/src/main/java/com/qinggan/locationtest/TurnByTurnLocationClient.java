@@ -35,7 +35,8 @@ public class TurnByTurnLocationClient {
 
     private IBinder serviceBinder;
     private boolean bound;
-    private boolean registered;
+    private boolean registrationRequested;
+    private boolean receivedLocation;
 
     private final String callbackId = "qinggan_location_test_4";
 
@@ -123,7 +124,8 @@ public class TurnByTurnLocationClient {
         @Override
         public void onServiceDisconnected(ComponentName name) {
             serviceBinder = null;
-            registered = false;
+            registrationRequested = false;
+            receivedLocation = false;
             status("原车 TurnByTurn 服务已断开");
         }
     };
@@ -173,8 +175,8 @@ public class TurnByTurnLocationClient {
 
                     double longitude = data.readDouble();
                     double latitude = data.readDouble();
-                    double rawLatitude = data.readDouble();
                     double rawLongitude = data.readDouble();
+                    double rawLatitude = data.readDouble();
 
                     double altitude = data.readDouble();
                     float accuracy = data.readFloat();
@@ -196,7 +198,8 @@ public class TurnByTurnLocationClient {
                         );
                     }
 
-                    status("已收到原车定位回调");
+                    receivedLocation = true;
+                    status("已收到原车真实定位回调");
                 }
 
                 return true;
@@ -214,7 +217,7 @@ public class TurnByTurnLocationClient {
     private void registerCallback() {
         IBinder binder = serviceBinder;
 
-        if (binder == null || registered) {
+        if (binder == null || registrationRequested) {
             return;
         }
 
@@ -241,13 +244,12 @@ public class TurnByTurnLocationClient {
             reply.readException();
             int resultCode = reply.readInt();
 
-            registered = true;
-
+            registrationRequested = true;
             status("定位回调注册请求已返回，结果码："
-                    + resultCode + "；等待实际定位数据");
+                    + resultCode + "；尚未收到定位数据");
 
         } catch (Exception e) {
-            registered = false;
+            registrationRequested = false;
             status("原车定位回调注册异常：" + e);
 
         } finally {
@@ -259,7 +261,7 @@ public class TurnByTurnLocationClient {
     public void disconnect() {
         IBinder binder = serviceBinder;
 
-        if (binder != null && registered) {
+        if (binder != null && registrationRequested) {
             Parcel data = Parcel.obtain();
             Parcel reply = Parcel.obtain();
 
@@ -288,7 +290,8 @@ public class TurnByTurnLocationClient {
             }
         }
 
-        registered = false;
+        registrationRequested = false;
+        receivedLocation = false;
         serviceBinder = null;
 
         if (bound) {

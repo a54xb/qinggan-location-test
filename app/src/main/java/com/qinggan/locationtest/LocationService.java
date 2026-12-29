@@ -172,60 +172,28 @@ public class LocationService extends Service {
             double rawLongitude,
             double altitude,
             float accuracy,
-            String extra
+            String guideState
     ) {
 
-        if (latitude == 0.0 && longitude == 0.0) {
-            return;
-        }
-
-        Location location = new Location("turnbyturn");
-
-        location.setTime(timestamp);
-        location.setLatitude(latitude);
-        location.setLongitude(longitude);
-
-        if (accuracy >= 0) {
-            location.setAccuracy(accuracy);
-        }
-
-        if (speed >= 0) {
-            location.setSpeed((float) speed);
-        }
-
-        if (bearing >= 0) {
-            location.setBearing((float) bearing);
-        }
-
-        location.setAltitude(altitude);
-
-        Intent update =
-                new Intent(ACTION_LOCATION_UPDATE);
-
+        Intent update = new Intent(ACTION_LOCATION_UPDATE);
         update.setPackage(getPackageName());
-
         update.putExtra("latitude", latitude);
         update.putExtra("longitude", longitude);
-        update.putExtra("speed", (float) speed);
-        update.putExtra("bearing", (float) bearing);
-        update.putExtra("accuracy", accuracy);
-        update.putExtra("provider", "TurnByTurn");
-        update.putExtra("location_time", timestamp);
-
-        update.putExtra("raw_latitude", rawLatitude);
         update.putExtra("raw_longitude", rawLongitude);
-        update.putExtra("altitude", altitude);
-        update.putExtra("extra", extra == null ? "" : extra);
-
+        update.putExtra("raw_latitude", rawLatitude);
+        update.putExtra("accuracy_raw", accuracy);
+        update.putExtra("speed_raw", speed);
+        update.putExtra("bearing_raw", bearing);
+        update.putExtra("altitude_raw", altitude);
+        update.putExtra("provider", "Qinggan TurnByTurn");
+        update.putExtra("location_time_raw", timestamp);
+        update.putExtra("guide_state", guideState == null ? "" : guideState);
         sendBroadcast(update);
 
         if (recording) {
-            writeLocation(
-                    location,
-                    rawLatitude,
-                    rawLongitude,
-                    extra
-            );
+            writeLocation(timestamp, latitude, longitude,
+                    rawLongitude, rawLatitude, accuracy,
+                    speed, bearing, altitude, guideState);
         }
     }
 
@@ -256,13 +224,10 @@ public class LocationService extends Service {
 
             if (writeHeader) {
                 writer.write(
-                        "system_time_ms,location_time_ms," +
-                        "latitude,longitude,accuracy,has_accuracy," +
-                        "speed,has_speed,bearing,has_bearing," +
-                        "altitude,has_altitude,provider," +
-                        "raw_parcel_hex"
+                        "system_receive_time_ms,source_timestamp_raw," +
+                        "latitude,longitude,raw_longitude,raw_latitude," +
+                        "accuracy_raw,speed_raw,bearing_raw,altitude_raw,guide_state"
                 );
-
                 writer.newLine();
             }
 
@@ -291,50 +256,46 @@ public class LocationService extends Service {
     }
 
     private void writeLocation(
-            Location location,
-            double rawLatitude,
+            long timestamp,
+            double latitude,
+            double longitude,
             double rawLongitude,
-            String extra
+            double rawLatitude,
+            float accuracy,
+            int speed,
+            int bearing,
+            double altitude,
+            String guideState
     ) {
 
-        if (writer == null) {
-            return;
-        }
+        if (writer == null) return;
 
         try {
-            long systemTime = System.currentTimeMillis();
-
-            String provider = "TurnByTurn";
-
-            String extraText = extra == null ? "" : extra;
-
             String line = String.format(
                     Locale.US,
-                    "%d,%d,%.10f,%.10f,%.3f,%s," +
-                    "%.3f,%s,%.3f,%s,%.3f,%s,\"%s\",\"%s\"",
-                    systemTime,
-                    location.getTime(),
-                    location.getLatitude(),
-                    location.getLongitude(),
-                    location.getAccuracy(),
-                    location.hasAccuracy(),
-                    location.getSpeed(),
-                    location.hasSpeed(),
-                    location.getBearing(),
-                    location.hasBearing(),
-                    location.getAltitude(),
-                    location.hasAltitude(),
-                    provider,
-                    extraText.replace("\"", "\"\"")
+                    "%d,%d,%.10f,%.10f,%.10f,%.10f,%.6f,%d,%d,%.6f,%s",
+                    System.currentTimeMillis(),
+                    timestamp,
+                    latitude,
+                    longitude,
+                    rawLongitude,
+                    rawLatitude,
+                    accuracy,
+                    speed,
+                    bearing,
+                    altitude,
+                    csvQuote(guideState == null ? "" : guideState)
             );
-
             writer.write(line);
             writer.newLine();
             writer.flush();
-
         } catch (Exception e) {
             sendStatus("写入记录失败：" + e.getMessage());
         }
+    }
+
+    private String csvQuote(String value) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
     }
 
     private void stopRecording() {

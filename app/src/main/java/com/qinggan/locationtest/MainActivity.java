@@ -18,12 +18,15 @@ import android.widget.TextView;
 import android.widget.ScrollView;
 import android.graphics.Color;
 
+import java.util.Locale;
+
 public class MainActivity extends Activity {
 
     private TextView statusText;
     private TextView amapText;
     private TextView locationText;
     private TextView recordText;
+    private TextView recordStateText;
 
     private IBinder amapBinder;
     private IBinder setterBinder;
@@ -40,29 +43,63 @@ public class MainActivity extends Activity {
         public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
 
-            String status = intent.getStringExtra("status");
-            String location = intent.getStringExtra("location");
-            String file = intent.getStringExtra("file");
+            String action = intent.getAction();
 
-            if (status != null) {
-                statusText.setText(status);
+            if ("com.qinggan.locationtest.SERVICE_STATUS"
+                    .equals(action)) {
+
+                String message =
+                        intent.getStringExtra("message");
+
+                if (message != null) {
+                    statusText.setText(message);
+
+                    if (message.startsWith("开始记录")) {
+                        recordStateText.setText("记录状态：正在记录");
+                        recordText.setText("记录文件：" +
+                                message.substring("开始记录：".length()));
+                    } else if (message.contains("记录已停止")) {
+                        recordStateText.setText("记录状态：已停止");
+                    }
+                }
             }
 
-            if (location != null) {
-                locationText.setText(location);
-            }
+            if (LocationService.ACTION_LOCATION_UPDATE.equals(action)) {
 
-            if (file != null) {
-                recordText.setText("记录文件：" + file);
+                double lat = intent.getDoubleExtra("latitude", 0);
+                double lon = intent.getDoubleExtra("longitude", 0);
+                float accuracy = intent.getFloatExtra("accuracy", 0);
+                float speed = intent.getFloatExtra("speed", 0);
+                float bearing = intent.getFloatExtra("bearing", 0);
+
+                String provider =
+                        intent.getStringExtra("provider");
+
+                long time =
+                        intent.getLongExtra("location_time", 0);
+
+                locationText.setText(String.format(
+                        Locale.US,
+                        "纬度：%.10f\n经度：%.10f\n精度：%.1f米\n速度：%.3f米/秒\n方向：%.3f\n来源：%s\n定位时间：%d",
+                        lat,
+                        lon,
+                        accuracy,
+                        speed,
+                        bearing,
+                        provider == null ? "未知" : provider,
+                        time
+                ));
             }
         }
     };
 
     private final ServiceConnection amapConnection =
             new ServiceConnection() {
+
         @Override
-        public void onServiceConnected(ComponentName name,
-                                       IBinder service) {
+        public void onServiceConnected(
+                ComponentName name, IBinder service) {
+
             amapBinder = service;
             getAmapSetter();
         }
@@ -90,6 +127,7 @@ public class MainActivity extends Activity {
     }
 
     private void createInterface() {
+
         ScrollView scroll = new ScrollView(this);
 
         LinearLayout layout = new LinearLayout(this);
@@ -115,10 +153,16 @@ public class MainActivity extends Activity {
         locationText.setText("正在等待原车定位数据...");
         layout.addView(locationText);
 
+        recordStateText = new TextView(this);
+        recordStateText.setTextColor(Color.BLACK);
+        recordStateText.setTextSize(18);
+        recordStateText.setText("记录状态：等待确认");
+        layout.addView(recordStateText);
+
         recordText = new TextView(this);
         recordText.setTextColor(Color.DKGRAY);
         recordText.setTextSize(14);
-        recordText.setText("记录文件：尚未开始记录");
+        recordText.setText("记录文件：等待开始记录");
         layout.addView(recordText);
 
         startButton = new Button(this);
@@ -136,23 +180,32 @@ public class MainActivity extends Activity {
         startButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendServiceAction(LocationService.ACTION_START_RECORDING);
-                statusText.setText("正在启动后台记录...");
+                sendServiceAction(
+                        LocationService.ACTION_START_RECORDING
+                );
+
+                recordStateText.setText("记录状态：正在启动...");
             }
         });
 
         stopButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendServiceAction(LocationService.ACTION_STOP_RECORDING);
-                statusText.setText("正在停止记录...");
+                sendServiceAction(
+                        LocationService.ACTION_STOP_RECORDING
+                );
+
+                recordStateText.setText("记录状态：正在停止...");
             }
         });
 
         exitButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendServiceAction(LocationService.ACTION_STOP_SERVICE);
+                sendServiceAction(
+                        LocationService.ACTION_STOP_SERVICE
+                );
+
                 finish();
             }
         });
@@ -162,22 +215,34 @@ public class MainActivity extends Activity {
     }
 
     private void registerLocationReceiver() {
-        IntentFilter filter =
-                new IntentFilter(LocationService.ACTION_LOCATION_UPDATE);
+
+        IntentFilter filter = new IntentFilter();
+
+        filter.addAction(
+                LocationService.ACTION_LOCATION_UPDATE
+        );
+
+        filter.addAction(
+                "com.qinggan.locationtest.SERVICE_STATUS"
+        );
 
         registerReceiver(locationReceiver, filter);
         receiverRegistered = true;
     }
 
     private void sendServiceAction(String action) {
+
         Intent intent = new Intent(this, LocationService.class);
         intent.setAction(action);
+
         startService(intent);
     }
 
     private void bindAmapService() {
+
         try {
             Intent intent = new Intent();
+
             intent.setComponent(new ComponentName(
                     "com.autonavi.amapautoclone",
                     "com.autonavi.amapauto.adapter.internal.AmapAutoService"
@@ -192,12 +257,16 @@ public class MainActivity extends Activity {
             if (!amapBound) {
                 amapText.setText("高德服务：绑定失败");
             }
+
         } catch (Exception e) {
-            amapText.setText("高德连接异常：" + e.getMessage());
+            amapText.setText(
+                    "高德连接异常：" + e.getMessage()
+            );
         }
     }
 
     private void getAmapSetter() {
+
         if (amapBinder == null) {
             amapText.setText("高德服务 Binder 不可用");
             return;
@@ -219,7 +288,9 @@ public class MainActivity extends Activity {
             );
 
             if (!result) {
-                amapText.setText("高德已连接，但获取 ISetter 失败");
+                amapText.setText(
+                        "高德已连接，但获取 ISetter 失败"
+                );
                 return;
             }
 
@@ -227,6 +298,7 @@ public class MainActivity extends Activity {
             setterBinder = reply.readStrongBinder();
 
             if (setterBinder != null) {
+
                 String descriptor =
                         setterBinder.getInterfaceDescriptor();
 
@@ -236,6 +308,7 @@ public class MainActivity extends Activity {
                         "接口：" + descriptor + "\n" +
                         "当前仅测试连接，未发送定位"
                 );
+
             } else {
                 amapText.setText(
                         "高德服务：已连接\nISetter：返回为空"
@@ -243,11 +316,14 @@ public class MainActivity extends Activity {
             }
 
         } catch (Exception e) {
+
             setterBinder = null;
+
             amapText.setText(
                     "高德服务已连接\n获取 ISetter 异常：" +
                     e.getMessage()
             );
+
         } finally {
             data.recycle();
             reply.recycle();
@@ -256,6 +332,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+
         if (receiverRegistered) {
             try {
                 unregisterReceiver(locationReceiver);

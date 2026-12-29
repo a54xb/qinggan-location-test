@@ -222,11 +222,12 @@ public class TurnByTurnLocationClient {
             reply.readException();
             int resultCode = reply.readInt();
 
-            registered = (resultCode == 0);
+            // 已完成 Binder 注册调用；退出时尝试注销。
+            // 实际注册是否成功，以后续是否收到定位回调验证。
+            registered = true;
 
-            status(registered
-                    ? "原车定位回调注册成功，等待位置数据"
-                    : "原车定位回调注册返回：" + resultCode);
+            status("原车定位注册调用已返回，结果码：" +
+                    resultCode + "，等待实际定位回调");
 
         } catch (Exception e) {
             registered = false;
@@ -249,14 +250,17 @@ public class TurnByTurnLocationClient {
                 data.writeInterfaceToken(SERVICE_DESCRIPTOR);
                 data.writeString(callbackId);
 
-                binder.transact(
+                boolean handled = binder.transact(
                         TRANSACTION_UNREGISTER,
                         data,
                         reply,
                         0
                 );
 
-                reply.readException();
+                if (handled) {
+                    reply.readException();
+                    reply.readInt();
+                }
 
             } catch (Exception e) {
                 status("注销定位回调异常：" + e);
@@ -287,4 +291,3 @@ public class TurnByTurnLocationClient {
         }
     }
 }
-

@@ -1,22 +1,90 @@
 
-plugins {
-    id 'com.android.application'
-}
+name: Build Qinggan Location Test
 
-android {
-    namespace 'com.qinggan.locationtest'
-    compileSdk 35
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - turnbyturn-location-callback-v1
 
-    defaultConfig {
-        applicationId 'com.qinggan.locationtest4'
-        minSdk 23
-        targetSdk 23
-        versionCode 3
-        versionName '1.2'
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore new app signing key
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.android/debug.keystore
+          key: qinggan-location-test-app4-signing-key-v2
+
+      - name: Create signing key if needed
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /home/runner/.android
+          if [ ! -s /home/runner/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore /home/runner/.android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Qinggan Location Test 4,O=Android,C=US"
+          fi
+          keytool -list -v \
+            -keystore /home/runner/.android/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey > "$RUNNER_TEMP/key.txt"
+          KEY_SHA="$(awk -F': ' '/SHA256:/{print $2; exit}' "$RUNNER_TEMP/key.txt" | tr -d ': ' | tr '[:lower:]' '[:upper:]')"
+          echo "EXPECTED_SHA=$KEY_SHA" >> "$GITHUB_ENV"
+          echo "New app signing certificate: $KEY_SHA"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses
+
+      - name: Install Android SDK
+        run: |
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Verify APK signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="/usr/local/lib/android/sdk/build-tools/35.0.0/apksigner"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}' | tr -d ': ' | tr '[:lower:]' '[:upper:]')"
+          echo "Keystore: $EXPECTED_SHA"
+          echo "APK:      $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED_SHA" ]; then
+            echo "::error::APK signing certificate mismatch."
+            exit 1
+          fi
+          echo "APK signature verified."
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: QingganLocationTest-App4
+          path: app/build/outputs/apk/debug/app-debug.apk

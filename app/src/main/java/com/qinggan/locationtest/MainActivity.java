@@ -1,4 +1,3 @@
-
 package com.qinggan.locationtest;
 
 import android.app.Activity;
@@ -12,6 +11,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -21,6 +21,8 @@ import android.graphics.Color;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+
+    private static final String VERSION_TEXT = "V1.1 | Build 27";
 
     private TextView statusText;
     private TextView amapText;
@@ -133,7 +135,7 @@ public class MainActivity extends Activity {
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(24, 24, 24, 24);
+        layout.setPadding(24, 24, 24, 16);
         layout.setBackgroundColor(Color.WHITE);
 
         statusText = new TextView(this);
@@ -177,6 +179,14 @@ public class MainActivity extends Activity {
         exitButton = new Button(this);
         exitButton.setText("退出程序");
         layout.addView(exitButton);
+
+        TextView versionText = new TextView(this);
+        versionText.setText(VERSION_TEXT);
+        versionText.setTextColor(Color.GRAY);
+        versionText.setTextSize(12);
+        versionText.setGravity(Gravity.RIGHT);
+        versionText.setPadding(0, 12, 4, 4);
+        layout.addView(versionText);
 
         startButton.setOnClickListener(new View.OnClickListener() {
             @Override

@@ -22,7 +22,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.4.3 | 高德定位中介（定位超时保护）";
+    private static final String VERSION_TEXT = "V1.4.4 | 随车自动记录与高德对接";
 
     private TextView statusText;
     private TextView amapText;
@@ -172,7 +172,7 @@ public class MainActivity extends Activity {
         TextView amapHint = new TextView(this);
         amapHint.setTextColor(Color.DKGRAY);
         amapHint.setTextSize(14);
-        amapHint.setText("高德定位发送默认关闭。先单次测试，确认地图位置正确后再开启持续发送。");
+        amapHint.setText("随车模式：后台自动记录原车定位并持续对接高德；定位超时自动暂停，恢复后自动继续。");
         layout.addView(amapHint);
 
         sendAmapOnceButton = new Button(this);

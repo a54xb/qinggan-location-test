@@ -22,7 +22,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.4.2 | 高德 GPS 对接测试（无有效海拔不发送）";
+    private static final String VERSION_TEXT = "V1.4.3 | 高德定位中介（定位超时保护）";
 
     private TextView statusText;
     private TextView amapText;

@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 sendServiceAction(LocationService.ACTION_SEND_AMAP_ONCE);
-                statusText.setText("高德：正在提交一条原车原始定位...");
+                amapText.setText("高德：正在提交一条原车原始定位...");
             }
         });
 
@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 sendServiceAction(LocationService.ACTION_START_AMAP_SENDING);
-                statusText.setText("高德：持续定位发送正在启动...");
+                amapText.setText("高德：持续定位发送正在启动...");
             }
         });
 
@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 sendServiceAction(LocationService.ACTION_STOP_AMAP_SENDING);
-                statusText.setText("高德：正在停止持续定位发送...");
+                amapText.setText("高德：正在停止持续定位发送...");
             }
         });
 

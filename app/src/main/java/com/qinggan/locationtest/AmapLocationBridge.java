@@ -82,7 +82,7 @@ public final class AmapLocationBridge {
         json.put("lon", longitudeWgs84);
         json.put("lat", latitudeWgs84);
         json.put("time", sourceTimestamp);
-        json.put("alt", altitudeMeters);
+        // Do not invent altitude: omit the field when the vehicle reports 0/unknown.\n        if (!Double.isNaN(altitudeMeters) && !Double.isInfinite(altitudeMeters)\n                && Math.abs(altitudeMeters) > 0.01) {\n            json.put("alt", altitudeMeters);\n        }
         json.put("speed", speedMetersPerSecond);
         json.put("bearing", bearingDegrees);
         json.put("accuracy", accuracyMeters);

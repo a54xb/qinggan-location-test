@@ -64,6 +64,17 @@ public class LocationService extends Service {
     private volatile boolean sourceStale = true;
     private boolean staleWarningSent;
 
+    private final Runnable amapReconnect = new Runnable() {
+        @Override public void run() {
+            if (amapBridge != null && !amapBridge.isReady()) {
+                amapBridge.disconnect();
+                amapBridge.connect();
+        handler.postDelayed(amapReconnect, 5000);
+            }
+            handler.postDelayed(this, 5000);
+        }
+    };
+
     private final Runnable sourceWatchdog = new Runnable() {
         @Override public void run() {
             if (lastFreshSourceElapsed > 0) {
@@ -166,6 +177,10 @@ public class LocationService extends Service {
 
         turnByTurnClient.connect();
         handler.postDelayed(sourceWatchdog, 1000);
+        amapSending = true;
+        startRecording();
+        sendStatus("随车模式已启动：后台持续记录，定位有效时自动对接高德");
+        updateNotification("随车模式运行中：记录原车定位并自动对接高德");
     }
 
     @Override
@@ -591,6 +606,7 @@ public class LocationService extends Service {
 
         stopRecording();
         handler.removeCallbacks(sourceWatchdog);
+        handler.removeCallbacks(amapReconnect);
 
         amapSending = false;
         if (turnByTurnClient != null) {

@@ -38,7 +38,7 @@ public class TurnByTurnLocationClient {
     private boolean registrationRequested;
     private boolean receivedLocation;
 
-    private final String callbackId = "qinggan_location_test_4";
+    private final String callbackId = "qinggan_location_test_5";
 
     public interface Listener {
         void onStatus(String message);

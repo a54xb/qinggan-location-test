@@ -11,6 +11,7 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.location.Location;
 import android.os.Build;
 import android.content.Context;
@@ -58,6 +59,27 @@ public class LocationService extends Service {
     private volatile boolean amapSending = false;
     private volatile LocationSnapshot latestLocation;
     private long lastAmapStatusTime;
+    private volatile long lastFreshSourceElapsed;
+    private volatile long lastAcceptedSourceTimestamp;
+    private volatile boolean sourceStale = true;
+    private boolean staleWarningSent;
+
+    private final Runnable sourceWatchdog = new Runnable() {
+        @Override public void run() {
+            if (lastFreshSourceElapsed > 0) {
+                long age = SystemClock.elapsedRealtime() - lastFreshSourceElapsed;
+                if (age >= 5000 && !sourceStale) {
+                    sourceStale = true;
+                    sendStatus("高德：原车定位数据超过5秒未更新，已暂停发送；等待新数据恢复");
+                    updateNotification("原车定位暂时中断，已暂停向高德发送旧坐标");
+                } else if (age >= 3000 && age < 5000 && !staleWarningSent) {
+                    staleWarningSent = true;
+                    sendStatus("高德：原车定位更新变慢，已超过3秒未收到新时间戳");
+                }
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
 
     private double previousRawLongitude = Double.NaN;
     private double previousRawLatitude = Double.NaN;
@@ -143,6 +165,7 @@ public class LocationService extends Service {
         });
 
         turnByTurnClient.connect();
+        handler.postDelayed(sourceWatchdog, 1000);
     }
 
     @Override
@@ -160,8 +183,13 @@ public class LocationService extends Service {
 
             } else if (ACTION_START_AMAP_SENDING.equals(action)) {
                 amapSending = true;
-                sendStatus("高德：持续 GPS 对接已开启（使用原始 WGS-84 坐标）");
-                updateNotification("正在后台接收原车定位并向高德发送 GPS 数据");
+                if (isSourceDataFresh()) {
+                    sendStatus("高德：持续 GPS 对接已开启（等待新鲜原车定位回调）");
+                    updateNotification("正在接收新鲜原车定位并向高德发送 GPS 数据");
+                } else {
+                    sendStatus("高德：发送开关已开启，但原车定位数据已过期；等待新数据后自动恢复");
+                    updateNotification("等待原车定位恢复，暂不发送旧坐标");
+                }
 
             } else if (ACTION_STOP_AMAP_SENDING.equals(action)) {
                 amapSending = false;
@@ -172,6 +200,8 @@ public class LocationService extends Service {
                 LocationSnapshot snapshot = latestLocation;
                 if (snapshot == null) {
                     sendStatus("高德：尚未收到原车定位，暂时无法单次发送");
+                } else if (!isSourceDataFresh()) {
+                    sendStatus("高德：原车定位数据已超过5秒未更新，拒绝发送旧坐标");
                 } else {
                     queueAmapSend(snapshot, true);
                 }
@@ -245,6 +275,27 @@ public class LocationService extends Service {
             String guideState
     ) {
 
+        if (timestamp <= 0) {
+            sendStatus("原车定位：收到无效时间戳，已丢弃该条数据");
+            return;
+        }
+        if (lastAcceptedSourceTimestamp > 0 && timestamp < lastAcceptedSourceTimestamp) {
+            sendStatus("原车定位：源时间戳发生回退，已丢弃旧数据");
+            return;
+        }
+        boolean sourceTimestampAdvanced = timestamp > lastAcceptedSourceTimestamp;
+        if (sourceTimestampAdvanced) {
+            lastAcceptedSourceTimestamp = timestamp;
+            lastFreshSourceElapsed = SystemClock.elapsedRealtime();
+            boolean wasStale = sourceStale;
+            sourceStale = false;
+            staleWarningSent = false;
+            if (wasStale && amapSending) {
+                sendStatus("高德：收到恢复后的新鲜定位，已自动恢复发送");
+                updateNotification("原车定位已恢复，正在向高德发送新数据");
+            }
+        }
+
         Intent update = new Intent(ACTION_LOCATION_UPDATE);
         update.setPackage(getPackageName());
         update.putExtra("latitude", latitude);
@@ -268,7 +319,8 @@ public class LocationService extends Service {
                 ? accuracy : 20.0;
         double safeAltitude = isFinite(altitude) ? altitude : 0.0;
 
-        if (isFinite(rawLongitude) && isFinite(rawLatitude)
+        if (sourceTimestampAdvanced
+                && isFinite(rawLongitude) && isFinite(rawLatitude)
                 && rawLongitude >= -180 && rawLongitude <= 180
                 && rawLatitude >= -90 && rawLatitude <= 90
                 && rawLongitude != 0 && rawLatitude != 0) {
@@ -326,6 +378,12 @@ public class LocationService extends Service {
         return result;
     }
 
+    private boolean isSourceDataFresh() {
+        long last = lastFreshSourceElapsed;
+        return last > 0 && !sourceStale
+                && SystemClock.elapsedRealtime() - last < 5000;
+    }
+
     private boolean isFinite(double value) {
         return !Double.isNaN(value) && !Double.isInfinite(value);
     }
@@ -349,6 +407,10 @@ public class LocationService extends Service {
 
         target.post(() -> {
             try {
+                if (!isSourceDataFresh()) {
+                    if (single) sendStatus("高德：定位数据已过期，拒绝发送旧坐标");
+                    return;
+                }
                 if (amapBridge == null || !amapBridge.isReady()) {
                     long now = System.currentTimeMillis();
                     if (single || now - lastAmapStatusTime >= 5000) {
@@ -528,6 +590,7 @@ public class LocationService extends Service {
     public void onDestroy() {
 
         stopRecording();
+        handler.removeCallbacks(sourceWatchdog);
 
         amapSending = false;
         if (turnByTurnClient != null) {

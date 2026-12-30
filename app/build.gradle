@@ -10,8 +10,8 @@ android {
         applicationId 'com.qinggan.locationtest4'
         minSdk 23
         targetSdk 23
-        versionCode 8
-        versionName '1.4.3'
+        versionCode 9
+        versionName '1.4.4'
     }
 
     signingConfigs {
@@ -35,4 +35,4 @@ android {
     }
 }
 
-// V1.4.3: reject timestamp rollback, pause stale location injection after 5s, resume on fresh source timestamps.
+// V1.4.4: boot auto-start, continuous CSV logging, automatic Amap feed and reconnect; retain 5s stale-source protection.

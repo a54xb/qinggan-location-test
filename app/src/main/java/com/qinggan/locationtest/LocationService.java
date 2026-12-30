@@ -263,7 +263,7 @@ public class LocationService extends Service {
         double derivedSpeed = calculateSpeedMetersPerSecond(
                 rawLongitude, rawLatitude, timestamp
         );
-        double safeBearing = (bearing >= 0 && bearing <= 360) ? bearing : 0.0;
+        double safeBearing = (bearing >= 0 && bearing <= 360) ? (bearing % 360) : 0.0;
         double safeAccuracy = (accuracy > 0 && accuracy <= 1000)
                 ? accuracy : 20.0;
         double safeAltitude = isFinite(altitude) ? altitude : 0.0;
@@ -373,7 +373,7 @@ public class LocationService extends Service {
                     lastAmapStatusTime = now;
                     sendStatus(String.format(
                             Locale.US,
-                            "高德：GPS 数据已提交（尚需观察地图是否采纳）\\nWGS-84：%.8f, %.8f\\n速度估算：%.2f m/s\\n精度：%.2f m",
+                            "高德：GPS 数据已提交（尚需观察地图是否采纳）\nWGS-84：%.8f, %.8f\n速度估算：%.2f m/s\n精度：%.2f m",
                             snapshot.longitudeWgs84,
                             snapshot.latitudeWgs84,
                             snapshot.speedMetersPerSecond,

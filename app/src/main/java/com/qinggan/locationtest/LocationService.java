@@ -64,12 +64,20 @@ public class LocationService extends Service {
     private volatile boolean sourceStale = true;
     private boolean staleWarningSent;
 
+    public static final String ACTION_BOOT_START =
+            "com.qinggan.locationtest.BOOT_START";
+
+    private final Runnable launchGaodeAfterBoot = new Runnable() {
+        @Override public void run() {
+            AmapAppLauncher.open(LocationService.this);
+        }
+    };
+
     private final Runnable amapReconnect = new Runnable() {
         @Override public void run() {
             if (amapBridge != null && !amapBridge.isReady()) {
                 amapBridge.disconnect();
                 amapBridge.connect();
-        handler.postDelayed(amapReconnect, 5000);
             }
             handler.postDelayed(this, 5000);
         }
@@ -190,7 +198,11 @@ public class LocationService extends Service {
         if (intent != null) {
             String action = intent.getAction();
 
-            if (ACTION_START_RECORDING.equals(action)) {
+            if (ACTION_BOOT_START.equals(action)) {
+                handler.removeCallbacks(launchGaodeAfterBoot);
+                handler.postDelayed(launchGaodeAfterBoot, 15000);
+                sendStatus("车机启动完成：中介服务已运行，15秒后自动打开高德");
+            } else if (ACTION_START_RECORDING.equals(action)) {
                 startRecording();
 
             } else if (ACTION_STOP_RECORDING.equals(action)) {
@@ -258,6 +270,16 @@ public class LocationService extends Service {
                                 android.R.drawable.ic_menu_mylocation
                         )
                         .setContentIntent(pendingIntent)
+                        .addAction(
+                                android.R.drawable.ic_menu_mapmode,
+                                "打开高德",
+                                PendingIntent.getActivity(
+                                        this,
+                                        2025,
+                                        new Intent(this, AmapLaunchActivity.class),
+                                        pendingFlags
+                                )
+                        )
                         .setOngoing(true);
 
         return builder.build();

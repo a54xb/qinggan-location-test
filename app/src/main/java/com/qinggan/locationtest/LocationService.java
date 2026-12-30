@@ -15,6 +15,7 @@ import android.os.SystemClock;
 import android.location.Location;
 import android.os.Build;
 import android.content.Context;
+import android.provider.Settings;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -57,6 +58,12 @@ public class LocationService extends Service {
     private Handler amapHandler;
     private AmapLocationBridge amapBridge;
     private volatile boolean amapSending = false;
+    private volatile boolean middleForeground = false;
+    private FloatingSwitchWindow floatingSwitchWindow;
+
+    public static final String ACTION_SHOW_FLOATING = "com.qinggan.locationtest.SHOW_FLOATING";
+    public static final String ACTION_HIDE_FLOATING = "com.qinggan.locationtest.HIDE_FLOATING";
+    public static final String ACTION_MIDDLE_FOREGROUND = "com.qinggan.locationtest.MIDDLE_FOREGROUND";
     private volatile LocationSnapshot latestLocation;
     private long lastAmapStatusTime;
     private volatile long lastFreshSourceElapsed;
@@ -188,7 +195,8 @@ public class LocationService extends Service {
         handler.postDelayed(sourceWatchdog, 1000);
         amapSending = true;
         startRecording();
-        sendStatus("随车模式已启动：后台持续记录，定位有效时自动对接高德");
+        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) showFloatingSwitch();
+        sendStatus("随车模式已启动：启动即自动记录，定位有效时自动对接高德");
         updateNotification("随车模式运行中：记录原车定位并自动对接高德");
     }
 
@@ -199,7 +207,13 @@ public class LocationService extends Service {
         if (intent != null) {
             String action = intent.getAction();
 
-            if (ACTION_BOOT_START.equals(action)) {
+            if (ACTION_SHOW_FLOATING.equals(action)) {
+                showFloatingSwitch();
+            } else if (ACTION_HIDE_FLOATING.equals(action)) {
+                hideFloatingSwitch();
+            } else if (ACTION_MIDDLE_FOREGROUND.equals(action)) {
+                middleForeground = intent.getBooleanExtra("middle_foreground", false);
+            } else if (ACTION_BOOT_START.equals(action)) {
                 handler.removeCallbacks(launchGaodeAfterBoot);
                 handler.postDelayed(launchGaodeAfterBoot, 15000);
                 sendStatus("车机启动完成：中介服务已运行，15秒后自动打开高德");
@@ -242,6 +256,36 @@ public class LocationService extends Service {
         }
 
         return START_STICKY;
+    }
+
+    private void showFloatingSwitch() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            sendStatus("悬浮按钮尚未授权；自动记录和高德定位服务仍正常运行");
+            return;
+        }
+        if (floatingSwitchWindow == null) {
+            floatingSwitchWindow = new FloatingSwitchWindow(this, () -> {
+                if (middleForeground) {
+                    AmapAppLauncher.open(LocationService.this);
+                } else {
+                    Intent openMiddle = new Intent(LocationService.this, MainActivity.class);
+                    openMiddle.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    try { startActivity(openMiddle); }
+                    catch (Exception e) { sendStatus("切回青干定位界面失败：" + e.getClass().getSimpleName()); }
+                }
+            });
+        }
+        floatingSwitchWindow.show();
+        sendStatus("双向悬浮切换按钮已显示；点击可在高德与青干定位之间切换");
+    }
+
+    private void hideFloatingSwitch() {
+        if (floatingSwitchWindow != null) {
+            floatingSwitchWindow.hide();
+            floatingSwitchWindow = null;
+        }
     }
 
     private Notification createNotification(String message) {
@@ -628,6 +672,7 @@ public class LocationService extends Service {
     public void onDestroy() {
 
         stopRecording();
+        hideFloatingSwitch();
         handler.removeCallbacks(sourceWatchdog);
         handler.removeCallbacks(amapReconnect);
 

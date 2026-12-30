@@ -10,8 +10,8 @@ android {
         applicationId 'com.qinggan.locationtest4'
         minSdk 23
         targetSdk 23
-        versionCode 9
-        versionName '1.4.4'
+        versionCode 10
+        versionName '1.4.5'
     }
 
     signingConfigs {
@@ -35,4 +35,4 @@ android {
     }
 }
 
-// V1.4.4: boot auto-start, continuous CSV logging, automatic Amap feed and reconnect; retain 5s stale-source protection.
+// V1.4.5: boot auto-start, delayed Gaode launch, notification and in-app reopen shortcuts, automatic Amap feed and reconnect.

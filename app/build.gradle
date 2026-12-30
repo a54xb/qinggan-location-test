@@ -10,8 +10,8 @@ android {
         applicationId 'com.qinggan.locationtest4'
         minSdk 23
         targetSdk 23
-        versionCode 6
-        versionName '1.4.1'
+        versionCode 7
+        versionName '1.4.2'
     }
 
     signingConfigs {
@@ -35,4 +35,4 @@ android {
     }
 }
 
-// V1.4.1: GPS injection key verified against the AMap 9.1.0.600087 DEX.
+// V1.4.2: GPS injection key verified; omit altitude when the vehicle callback reports no valid altitude.

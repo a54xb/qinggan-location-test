@@ -22,7 +22,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.4.4 | 随车自动记录与高德对接";
+    private static final String VERSION_TEXT = "V1.4.5 | 高德随车启动与快捷打开";
 
     private TextView statusText;
     private TextView amapText;
@@ -174,6 +174,17 @@ public class MainActivity extends Activity {
         amapHint.setTextSize(14);
         amapHint.setText("随车模式：后台自动记录原车定位并持续对接高德；定位超时自动暂停，恢复后自动继续。");
         layout.addView(amapHint);
+
+        Button openGaodeButton = new Button(this);
+        openGaodeButton.setText("打开 / 切回高德地图");
+        layout.addView(openGaodeButton);
+        openGaodeButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (AmapAppLauncher.open(MainActivity.this)) {
+                    statusText.setText("已请求打开高德地图；中介定位服务继续在后台运行");
+                }
+            }
+        });
 
         sendAmapOnceButton = new Button(this);
         sendAmapOnceButton.setText("单次发送当前原始定位到高德");

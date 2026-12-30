@@ -22,7 +22,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.3 | Build 39";
+    private static final String VERSION_TEXT = "V1.4 | 高德 GPS 对接测试";
 
     private TextView statusText;
     private TextView amapText;
@@ -38,6 +38,9 @@ public class MainActivity extends Activity {
     private Button startButton;
     private Button stopButton;
     private Button exitButton;
+    private Button sendAmapOnceButton;
+    private Button startAmapButton;
+    private Button stopAmapButton;
 
     private final BroadcastReceiver locationReceiver =
             new BroadcastReceiver() {
@@ -54,7 +57,11 @@ public class MainActivity extends Activity {
                         intent.getStringExtra("message");
 
                 if (message != null) {
-                    statusText.setText(message);
+                    if (message.startsWith("高德：") || message.startsWith("高德定位接口：")) {
+                        amapText.setText(message);
+                    } else {
+                        statusText.setText(message);
+                    }
 
                     if (message.startsWith("开始记录")) {
                         recordStateText.setText("记录状态：正在记录");
@@ -162,6 +169,24 @@ public class MainActivity extends Activity {
         recordText.setText("记录文件：等待开始记录");
         layout.addView(recordText);
 
+        TextView amapHint = new TextView(this);
+        amapHint.setTextColor(Color.DKGRAY);
+        amapHint.setTextSize(14);
+        amapHint.setText("高德定位发送默认关闭。先单次测试，确认地图位置正确后再开启持续发送。");
+        layout.addView(amapHint);
+
+        sendAmapOnceButton = new Button(this);
+        sendAmapOnceButton.setText("单次发送当前原始定位到高德");
+        layout.addView(sendAmapOnceButton);
+
+        startAmapButton = new Button(this);
+        startAmapButton.setText("开始持续向高德发送定位");
+        layout.addView(startAmapButton);
+
+        stopAmapButton = new Button(this);
+        stopAmapButton.setText("停止向高德发送定位");
+        layout.addView(stopAmapButton);
+
         startButton = new Button(this);
         startButton.setText("开始后台记录");
         layout.addView(startButton);
@@ -181,6 +206,30 @@ public class MainActivity extends Activity {
         versionText.setGravity(Gravity.RIGHT);
         versionText.setPadding(0, 12, 4, 4);
         layout.addView(versionText);
+
+        sendAmapOnceButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendServiceAction(LocationService.ACTION_SEND_AMAP_ONCE);
+                statusText.setText("高德：正在提交一条原车原始定位...");
+            }
+        });
+
+        startAmapButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendServiceAction(LocationService.ACTION_START_AMAP_SENDING);
+                statusText.setText("高德：持续定位发送正在启动...");
+            }
+        });
+
+        stopAmapButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendServiceAction(LocationService.ACTION_STOP_AMAP_SENDING);
+                statusText.setText("高德：正在停止持续定位发送...");
+            }
+        });
 
         startButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -311,7 +360,7 @@ public class MainActivity extends Activity {
                         "高德服务：已连接\n" +
                         "ISetter：获取成功\n" +
                         "接口：" + descriptor + "\n" +
-                        "当前仅测试连接，未发送定位"
+                        "后台发送默认关闭；可手动单次或持续发送"
                 );
 
             } else {

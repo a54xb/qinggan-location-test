@@ -145,6 +145,7 @@ public class LocationService extends Service {
                 message -> handler.post(() -> sendStatus(message))
         );
         amapBridge.connect();
+        handler.postDelayed(amapReconnect, 5000);
 
         turnByTurnClient = new TurnByTurnLocationClient(
                 getApplicationContext(),

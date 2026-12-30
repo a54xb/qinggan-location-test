@@ -20,11 +20,12 @@ public final class AmapLocationBridge {
     private static final String SETTER_DESCRIPTOR =
             "com.autonavi.amapauto.adapter.ISetter";
 
-    // ISetter transaction 4: c(int, String)
+    // Verified from classes.dex: ISetter.c(int,String), Binder transaction 4.
     private static final int TRANSACTION_SET_STRING = 4;
 
-    // AMap Location&DR channel: GPS Location JSON
-    private static final int KEY_GPS_LOCATION = 0x4000000D;
+    // Verified dispatch: 0x4000000F -> convertJson2LocGPSDataInfo.
+    // 0x4000000D is a vehicle-motion channel, not the GPS Location channel.
+    private static final int KEY_GPS_LOCATION = 0x4000000F;
 
     public interface Listener {
         void onStatus(String message);
@@ -161,7 +162,7 @@ public final class AmapLocationBridge {
                 }
 
                 setterBinder = result;
-                status("高德定位接口：ISetter 已就绪；GPS 通道已识别，默认不发送");
+                status("高德定位接口：ISetter 已就绪；GPS 通道 0x4000000F 已确认，默认不发送");
 
             } catch (Exception e) {
                 setterBinder = null;

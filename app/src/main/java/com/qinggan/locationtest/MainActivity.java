@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private IBinder setterBinder;
     private boolean amapBound = false;
     private boolean receiverRegistered = false;
+    private boolean shuttingDown = false;
 
     private Button startButton;
     private Button stopButton;
@@ -141,7 +142,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        sendMiddleForegroundState(false);
+        if (!shuttingDown) sendMiddleForegroundState(false);
         super.onPause();
     }
 
@@ -293,6 +294,7 @@ public class MainActivity extends Activity {
         exitButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                shuttingDown = true;
                 sendServiceAction(
                         LocationService.ACTION_STOP_SERVICE
                 );

@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.os.IBinder;
 import android.os.Binder;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.location.Location;
 import android.os.Build;
@@ -33,6 +34,12 @@ public class LocationService extends Service {
 
     public static final String ACTION_LOCATION_UPDATE =
             "com.qinggan.locationtest.LOCATION_UPDATE";
+    public static final String ACTION_START_AMAP_SENDING =
+            "com.qinggan.locationtest.START_AMAP_SENDING";
+    public static final String ACTION_STOP_AMAP_SENDING =
+            "com.qinggan.locationtest.STOP_AMAP_SENDING";
+    public static final String ACTION_SEND_AMAP_ONCE =
+            "com.qinggan.locationtest.SEND_AMAP_ONCE";
 
     private static final int NOTIFICATION_ID = 1001;
 
@@ -45,6 +52,41 @@ public class LocationService extends Service {
     private BufferedWriter writer;
     private File csvFile;
 
+    private HandlerThread amapThread;
+    private Handler amapHandler;
+    private AmapLocationBridge amapBridge;
+    private volatile boolean amapSending = false;
+    private volatile LocationSnapshot latestLocation;
+    private long lastAmapStatusTime;
+
+    private double previousRawLongitude = Double.NaN;
+    private double previousRawLatitude = Double.NaN;
+    private long previousTimestamp;
+    private double smoothedSpeedMetersPerSecond;
+
+    private static final class LocationSnapshot {
+        final long timestamp;
+        final double longitudeWgs84;
+        final double latitudeWgs84;
+        final double altitudeMeters;
+        final double speedMetersPerSecond;
+        final double bearingDegrees;
+        final double accuracyMeters;
+
+        LocationSnapshot(long timestamp, double longitudeWgs84,
+                         double latitudeWgs84, double altitudeMeters,
+                         double speedMetersPerSecond, double bearingDegrees,
+                         double accuracyMeters) {
+            this.timestamp = timestamp;
+            this.longitudeWgs84 = longitudeWgs84;
+            this.latitudeWgs84 = latitudeWgs84;
+            this.altitudeMeters = altitudeMeters;
+            this.speedMetersPerSecond = speedMetersPerSecond;
+            this.bearingDegrees = bearingDegrees;
+            this.accuracyMeters = accuracyMeters;
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -53,6 +95,15 @@ public class LocationService extends Service {
                 NOTIFICATION_ID,
                 createNotification("正在连接原车定位服务")
         );
+
+        amapThread = new HandlerThread("qinggan-amap-bridge");
+        amapThread.start();
+        amapHandler = new Handler(amapThread.getLooper());
+        amapBridge = new AmapLocationBridge(
+                getApplicationContext(),
+                message -> handler.post(() -> sendStatus(message))
+        );
+        amapBridge.connect();
 
         turnByTurnClient = new TurnByTurnLocationClient(
                 getApplicationContext(),
@@ -107,7 +158,26 @@ public class LocationService extends Service {
             } else if (ACTION_STOP_RECORDING.equals(action)) {
                 stopRecording();
 
+            } else if (ACTION_START_AMAP_SENDING.equals(action)) {
+                amapSending = true;
+                sendStatus("高德：持续 GPS 对接已开启（使用原始 WGS-84 坐标）");
+                updateNotification("正在后台接收原车定位并向高德发送 GPS 数据");
+
+            } else if (ACTION_STOP_AMAP_SENDING.equals(action)) {
+                amapSending = false;
+                sendStatus("高德：持续 GPS 对接已停止");
+                updateNotification("原车定位服务仍在后台运行");
+
+            } else if (ACTION_SEND_AMAP_ONCE.equals(action)) {
+                LocationSnapshot snapshot = latestLocation;
+                if (snapshot == null) {
+                    sendStatus("高德：尚未收到原车定位，暂时无法单次发送");
+                } else {
+                    queueAmapSend(snapshot, true);
+                }
+
             } else if (ACTION_STOP_SERVICE.equals(action)) {
+                amapSending = false;
                 stopRecording();
                 stopSelf();
             }
@@ -190,11 +260,130 @@ public class LocationService extends Service {
         update.putExtra("guide_state", guideState == null ? "" : guideState);
         sendBroadcast(update);
 
+        double derivedSpeed = calculateSpeedMetersPerSecond(
+                rawLongitude, rawLatitude, timestamp
+        );
+        double safeBearing = (bearing >= 0 && bearing <= 360) ? bearing : 0.0;
+        double safeAccuracy = (accuracy > 0 && accuracy <= 1000)
+                ? accuracy : 20.0;
+        double safeAltitude = isFinite(altitude) ? altitude : 0.0;
+
+        if (isFinite(rawLongitude) && isFinite(rawLatitude)
+                && rawLongitude >= -180 && rawLongitude <= 180
+                && rawLatitude >= -90 && rawLatitude <= 90
+                && rawLongitude != 0 && rawLatitude != 0) {
+            latestLocation = new LocationSnapshot(
+                    timestamp, rawLongitude, rawLatitude, safeAltitude,
+                    derivedSpeed, safeBearing, safeAccuracy
+            );
+            if (amapSending) {
+                queueAmapSend(latestLocation, false);
+            }
+        }
+
         if (recording) {
             writeLocation(timestamp, latitude, longitude,
                     rawLongitude, rawLatitude, accuracy,
                     speed, bearing, altitude, guideState);
         }
+    }
+
+
+    private synchronized double calculateSpeedMetersPerSecond(
+            double longitude, double latitude, long timestamp) {
+        if (!isFinite(longitude) || !isFinite(latitude)
+                || longitude < -180 || longitude > 180
+                || latitude < -90 || latitude > 90) {
+            return 0.0;
+        }
+
+        double result = 0.0;
+        if (previousTimestamp > 0 && timestamp > previousTimestamp) {
+            long deltaMs = timestamp - previousTimestamp;
+            if (deltaMs >= 200 && deltaMs <= 5000
+                    && isFinite(previousRawLongitude)
+                    && isFinite(previousRawLatitude)) {
+                double distance = distanceMeters(
+                        previousRawLongitude, previousRawLatitude,
+                        longitude, latitude
+                );
+                double measured = distance / (deltaMs / 1000.0);
+                if (distance >= 1.2 && measured <= 55.0) {
+                    smoothedSpeedMetersPerSecond =
+                            smoothedSpeedMetersPerSecond <= 0.01
+                                    ? measured
+                                    : smoothedSpeedMetersPerSecond * 0.65 + measured * 0.35;
+                } else {
+                    smoothedSpeedMetersPerSecond = 0.0;
+                }
+                result = smoothedSpeedMetersPerSecond;
+            }
+        }
+
+        previousRawLongitude = longitude;
+        previousRawLatitude = latitude;
+        previousTimestamp = timestamp;
+        return result;
+    }
+
+    private boolean isFinite(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value);
+    }
+
+    private double distanceMeters(double lon1, double lat1,
+                                  double lon2, double lat2) {
+        final double earthRadius = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1))
+                * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        a = Math.max(0.0, Math.min(1.0, a));
+        return earthRadius * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+    }
+
+    private void queueAmapSend(LocationSnapshot snapshot, boolean single) {
+        Handler target = amapHandler;
+        if (target == null || snapshot == null) return;
+
+        target.post(() -> {
+            try {
+                if (amapBridge == null || !amapBridge.isReady()) {
+                    long now = System.currentTimeMillis();
+                    if (single || now - lastAmapStatusTime >= 5000) {
+                        lastAmapStatusTime = now;
+                        sendStatus("高德：ISetter 尚未就绪，数据暂未发送");
+                    }
+                    return;
+                }
+
+                amapBridge.sendGpsLocation(
+                        snapshot.longitudeWgs84,
+                        snapshot.latitudeWgs84,
+                        snapshot.timestamp,
+                        snapshot.altitudeMeters,
+                        snapshot.speedMetersPerSecond,
+                        snapshot.bearingDegrees,
+                        snapshot.accuracyMeters
+                );
+
+                long now = System.currentTimeMillis();
+                if (single || now - lastAmapStatusTime >= 5000) {
+                    lastAmapStatusTime = now;
+                    sendStatus(String.format(
+                            Locale.US,
+                            "高德：GPS 数据已提交（尚需观察地图是否采纳）\\nWGS-84：%.8f, %.8f\\n速度估算：%.2f m/s\\n精度：%.2f m",
+                            snapshot.longitudeWgs84,
+                            snapshot.latitudeWgs84,
+                            snapshot.speedMetersPerSecond,
+                            snapshot.accuracyMeters
+                    ));
+                }
+            } catch (Exception e) {
+                sendStatus("高德：GPS 数据提交失败：" + e.getMessage());
+            }
+        });
     }
 
     private void startRecording() {
@@ -340,9 +529,21 @@ public class LocationService extends Service {
 
         stopRecording();
 
+        amapSending = false;
         if (turnByTurnClient != null) {
             turnByTurnClient.disconnect();
             turnByTurnClient = null;
+        }
+
+        if (amapBridge != null) {
+            amapBridge.disconnect();
+            amapBridge = null;
+        }
+
+        if (amapThread != null) {
+            amapThread.quitSafely();
+            amapThread = null;
+            amapHandler = null;
         }
 
         stopForeground(true);

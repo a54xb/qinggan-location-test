@@ -10,6 +10,8 @@ import android.content.ServiceConnection;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
+import android.provider.Settings;
+import android.net.Uri;
 import android.view.View;
 import android.view.Gravity;
 import android.widget.Button;
@@ -22,7 +24,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.4.5 | 高德随车启动与快捷打开";
+    private static final String VERSION_TEXT = "V1.4.6 | 双向悬浮切换与启动自动记录";
 
     private TextView statusText;
     private TextView amapText;
@@ -130,6 +132,53 @@ public class MainActivity extends Activity {
         startService(serviceIntent);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        sendMiddleForegroundState(true);
+        if (android.os.Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+            sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
+        }
+    }
+
+    @Override protected void onPause() {
+        sendMiddleForegroundState(false);
+        super.onPause();
+    }
+
+    private void sendMiddleForegroundState(boolean foreground) {
+        Intent intent = new Intent(this, LocationService.class);
+        intent.setAction(LocationService.ACTION_MIDDLE_FOREGROUND);
+        intent.putExtra("middle_foreground", foreground);
+        startService(intent);
+    }
+
+    private void requestFloatingPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(intent, 146);
+            } catch (Exception e) {
+                statusText.setText("车机未提供悬浮窗授权页面，请在系统设置中允许本 APP 显示在其他应用上层");
+            }
+        } else {
+            sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
+            statusText.setText("悬浮切换按钮已开启");
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 146) {
+            if (android.os.Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
+                statusText.setText("悬浮切换按钮已开启；定位记录仍在后台自动运行");
+            } else {
+                statusText.setText("尚未获得悬浮窗权限；自动记录和高德定位服务不受影响");
+            }
+        }
+    }
+
     private void createInterface() {
 
         ScrollView scroll = new ScrollView(this);
@@ -160,13 +209,13 @@ public class MainActivity extends Activity {
         recordStateText = new TextView(this);
         recordStateText.setTextColor(Color.BLACK);
         recordStateText.setTextSize(18);
-        recordStateText.setText("记录状态：等待确认");
+        recordStateText.setText("记录状态：启动后自动记录");
         layout.addView(recordStateText);
 
         recordText = new TextView(this);
         recordText.setTextColor(Color.DKGRAY);
         recordText.setTextSize(14);
-        recordText.setText("记录文件：等待开始记录");
+        recordText.setText("记录文件：启动后自动创建并追加");
         layout.addView(recordText);
 
         TextView amapHint = new TextView(this);
@@ -186,6 +235,13 @@ public class MainActivity extends Activity {
             }
         });
 
+        Button floatingButton = new Button(this);
+        floatingButton.setText("开启 / 重新显示双向悬浮切换按钮");
+        layout.addView(floatingButton);
+        floatingButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { requestFloatingPermission(); }
+        });
+
         sendAmapOnceButton = new Button(this);
         sendAmapOnceButton.setText("单次发送当前原始定位到高德");
         layout.addView(sendAmapOnceButton);
@@ -197,14 +253,6 @@ public class MainActivity extends Activity {
         stopAmapButton = new Button(this);
         stopAmapButton.setText("停止向高德发送定位");
         layout.addView(stopAmapButton);
-
-        startButton = new Button(this);
-        startButton.setText("开始后台记录");
-        layout.addView(startButton);
-
-        stopButton = new Button(this);
-        stopButton.setText("停止记录");
-        layout.addView(stopButton);
 
         exitButton = new Button(this);
         exitButton.setText("退出程序");
@@ -239,28 +287,6 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 sendServiceAction(LocationService.ACTION_STOP_AMAP_SENDING);
                 amapText.setText("高德：正在停止持续定位发送...");
-            }
-        });
-
-        startButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendServiceAction(
-                        LocationService.ACTION_START_RECORDING
-                );
-
-                recordStateText.setText("记录状态：正在启动...");
-            }
-        });
-
-        stopButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendServiceAction(
-                        LocationService.ACTION_STOP_RECORDING
-                );
-
-                recordStateText.setText("记录状态：正在停止...");
             }
         });
 
@@ -371,7 +397,7 @@ public class MainActivity extends Activity {
                         "高德服务：已连接\n" +
                         "ISetter：获取成功\n" +
                         "接口：" + descriptor + "\n" +
-                        "后台发送默认关闭；可手动单次或持续发送"
+                        "自动模式：收到新鲜原车定位后持续提交"
                 );
 
             } else {

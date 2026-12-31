@@ -136,9 +136,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         sendMiddleForegroundState(true);
-        if (android.os.Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
-            sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
-        }
+        sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
     }
 
     @Override protected void onPause() {
@@ -154,30 +152,12 @@ public class MainActivity extends Activity {
     }
 
     private void requestFloatingPermission() {
-        if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, 146);
-            } catch (Exception e) {
-                statusText.setText("车机未提供悬浮窗授权页面，请在系统设置中允许本 APP 显示在其他应用上层");
-            }
-        } else {
-            sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
-            statusText.setText("悬浮切换按钮已开启");
-        }
+        sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
+        statusText.setText("正在尝试创建悬浮按钮；若失败会显示系统具体原因");
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == 146) {
-            if (android.os.Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
-                sendServiceAction(LocationService.ACTION_SHOW_FLOATING);
-                statusText.setText("悬浮切换按钮已开启；定位记录仍在后台自动运行");
-            } else {
-                statusText.setText("尚未获得悬浮窗权限；自动记录和高德定位服务不受影响");
-            }
-        }
     }
 
     private void createInterface() {

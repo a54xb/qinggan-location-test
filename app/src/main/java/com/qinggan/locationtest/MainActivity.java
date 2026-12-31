@@ -24,7 +24,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final String VERSION_TEXT = "V1.4.6 | 双向悬浮切换与启动自动记录";
+    private static final String VERSION_TEXT = "V1.4.7 | 悬浮窗创建诊断与双向切换";
 
     private TextView statusText;
     private TextView amapText;

@@ -1,4 +1,4 @@
-name: Build AutoKit Assistant
+name: Build CarPlay Assistant
 on:
   workflow_dispatch:
   push:
@@ -22,5 +22,5 @@ jobs:
         run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoKitAssistant-debug
+          name: CarPlay-Assistant-debug
           path: app/build/outputs/apk/debug/app-debug.apk

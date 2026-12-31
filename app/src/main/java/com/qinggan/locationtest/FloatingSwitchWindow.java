@@ -24,8 +24,9 @@ public final class FloatingSwitchWindow {
         this.windowManager = (WindowManager) this.context.getSystemService(Context.WINDOW_SERVICE);
     }
 
-    public void show() {
-        if (attached || windowManager == null) return;
+    public String show() {
+        if (attached) return "悬浮按钮已经存在";
+        if (windowManager == null) return "失败：系统没有提供 WindowManager";
         button = new TextView(context);
         button.setText("切换");
         button.setTextColor(Color.WHITE);
@@ -72,8 +73,17 @@ public final class FloatingSwitchWindow {
                 return true;
             }
         });
-        try { windowManager.addView(button,params); attached=true; }
-        catch(Exception e) { button=null; attached=false; }
+        try {
+            windowManager.addView(button,params);
+            attached=true;
+            return "悬浮按钮已成功创建";
+        } catch(Exception e) {
+            button=null;
+            attached=false;
+            String detail=e.getMessage();
+            return "悬浮窗创建失败：" + e.getClass().getSimpleName()
+                    + (detail == null ? "" : "：" + detail);
+        }
     }
 
     public void hide() {

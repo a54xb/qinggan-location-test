@@ -259,10 +259,6 @@ public class LocationService extends Service {
     }
 
     private void showFloatingSwitch() {
-        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            sendStatus("悬浮按钮尚未授权；自动记录和高德定位服务仍正常运行");
-            return;
-        }
         if (floatingSwitchWindow == null) {
             floatingSwitchWindow = new FloatingSwitchWindow(this, () -> {
                 if (middleForeground) {
@@ -277,8 +273,8 @@ public class LocationService extends Service {
                 }
             });
         }
-        floatingSwitchWindow.show();
-        sendStatus("双向悬浮切换按钮已显示；点击可在高德与青干定位之间切换");
+        String result = floatingSwitchWindow.show();
+        sendStatus(result + "；双向切换功能可在高德与青干定位之间使用");
     }
 
     private void hideFloatingSwitch() {

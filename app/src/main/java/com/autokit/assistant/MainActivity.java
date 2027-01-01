@@ -24,8 +24,9 @@ public class MainActivity extends Activity {
         addButton(box,"启动定位监测与悬浮按钮",v->startHelper());
         addButton(box,"悬浮窗权限设置",v->{if(Build.VERSION.SDK_INT>=23) startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+getPackageName())));});
         addButton(box,"返回 AutoKit",v->{Intent i=getPackageManager().getLaunchIntentForPackage("cn.manstep.phonemirrorBox");if(i!=null)startActivity(i);else status.setText("未找到 AutoKit 启动入口");});
-        addButton(box,"恢复悬浮按钮默认位置",v->getSharedPreferences("ui",0).edit().clear().apply());
-        addButton(box,"紧急隐藏悬浮按钮",v->stopService(new Intent(this,AssistantService.class)));
+        addButton(box,"恢复悬浮按钮默认位置",v->sendServiceAction(AssistantService.ACTION_RESET_BUBBLE));
+        addButton(box,"重新显示悬浮按钮",v->sendServiceAction(AssistantService.ACTION_SHOW_BUBBLE));
+        addButton(box,"紧急隐藏悬浮按钮",v->sendServiceAction(AssistantService.ACTION_HIDE_BUBBLE));
         addButton(box,"停止后台监测",v->stopService(new Intent(this,AssistantService.class)));
         addButton(box,"关于数据单位",v->new android.app.AlertDialog.Builder(this).setTitle("原始数据说明").setMessage("速度与精度字段暂按原始值显示，尚未确认单位和换算比例；坐标保留服务输出值及原始坐标。当前版本只读取和记录，不向 AutoKit 或 CarPlay 注入定位。").setPositiveButton("知道了",null).show());
         receiver = new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
@@ -40,6 +41,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33) registerReceiver(receiver,new IntentFilter(AssistantService.ACTION_STATUS),Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(receiver,new IntentFilter(AssistantService.ACTION_STATUS));
     }
+    private void sendServiceAction(String action) { Intent i=new Intent(this,AssistantService.class); i.setAction(action); if(Build.VERSION.SDK_INT>=26) startForegroundService(i); else startService(i); }
     private void startHelper() {
         Intent i=new Intent(this,AssistantService.class);
         if(Build.VERSION.SDK_INT>=26) startForegroundService(i); else startService(i);

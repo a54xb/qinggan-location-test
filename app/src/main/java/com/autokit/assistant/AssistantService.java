@@ -18,7 +18,7 @@ public class AssistantService extends Service {
     public static final String ACTION_SET_ALPHA = "com.autokit.assistant.SET_ALPHA";
     public static final String EXTRA_ALPHA = "alpha";
     private static final int NOTIFICATION_ID = 7002;
-    private static final int BUBBLE_DP = 128; // 原 V0.2.1 的 64dp 尺寸放大一倍
+    private static final int BUBBLE_DP = 80; // 精简版悬浮按钮
     private static final String PREFS = "ui";
     private static final String KEY_ALPHA = "alpha_percent";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -151,7 +151,7 @@ public class AssistantService extends Service {
     }
 
     private int alphaPercent() {
-        return getSharedPreferences(PREFS, 0).getInt(KEY_ALPHA, 60);
+        return getSharedPreferences(PREFS, 0).getInt(KEY_ALPHA, 40);
     }
 
     private void showBubbleIfAllowed() {
@@ -248,7 +248,7 @@ public class AssistantService extends Service {
                 removeBubble();
                 showBubbleIfAllowed();
             } else if (ACTION_SET_ALPHA.equals(action)) {
-                int value = Math.max(60, Math.min(80, intent.getIntExtra(EXTRA_ALPHA, 60)));
+                int value = Math.max(40, Math.min(70, intent.getIntExtra(EXTRA_ALPHA, 40)));
                 getSharedPreferences(PREFS, 0).edit().putInt(KEY_ALPHA, value).apply();
                 if (bubble != null) bubble.setAlpha(value / 100f);
             }

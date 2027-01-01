@@ -15,7 +15,12 @@ public class AssistantService extends Service {
     public static final String ACTION_HIDE_BUBBLE = "com.autokit.assistant.HIDE_BUBBLE";
     public static final String ACTION_SHOW_BUBBLE = "com.autokit.assistant.SHOW_BUBBLE";
     public static final String ACTION_RESET_BUBBLE = "com.autokit.assistant.RESET_BUBBLE";
+    public static final String ACTION_SET_ALPHA = "com.autokit.assistant.SET_ALPHA";
+    public static final String EXTRA_ALPHA = "alpha";
     private static final int NOTIFICATION_ID = 7002;
+    private static final int BUBBLE_DP = 64; // 32dp 原始基准的两倍
+    private static final String PREFS = "ui";
+    private static final String KEY_ALPHA = "alpha_percent";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TurnByTurnLocationClient client;
     private WindowManager windowManager;
@@ -45,9 +50,7 @@ public class AssistantService extends Service {
         startForeground(NOTIFICATION_ID, makeNotification("正在连接原车青干定位服务"));
         openLog();
         client = new TurnByTurnLocationClient(getApplicationContext(), new TurnByTurnLocationClient.Listener() {
-            @Override public void onStatus(String message) {
-                handler.post(() -> setState(message));
-            }
+            @Override public void onStatus(String message) { handler.post(() -> setState(message)); }
             @Override public void onLocation(long timestamp, int bearing, int speed,
                     double longitude, double latitude, double rawLatitude, double rawLongitude,
                     double altitude, float accuracy, String extra) {
@@ -126,6 +129,7 @@ public class AssistantService extends Service {
         try {
             File dir = getExternalFilesDir(null);
             if (dir == null) dir = getFilesDir();
+            if (!dir.exists()) dir.mkdirs();
             File f = new File(dir, "assistant_events.log");
             FileWriter w = new FileWriter(f, true);
             w.write(System.currentTimeMillis() + "," + s + "\n");
@@ -143,10 +147,15 @@ public class AssistantService extends Service {
         i.putExtra("accuracy_raw", lastAccuracy); i.putExtra("fresh", gotFix && SystemClock.elapsedRealtime()-lastFixElapsed <= 5000);
         sendBroadcast(i);
         updateNotification(s);
-        if (bubble != null && gotFix) bubble.setText("定位");
+        if (bubble != null && gotFix) bubble.setText("CP");
+    }
+
+    private int alphaPercent() {
+        return getSharedPreferences(PREFS, 0).getInt(KEY_ALPHA, 60);
     }
 
     private void showBubbleIfAllowed() {
+        if (bubble != null) return;
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             setState("后台定位服务已启动；请授予悬浮窗权限以显示悬浮按钮");
             return;
@@ -155,40 +164,48 @@ public class AssistantService extends Service {
             bubble = new TextView(this);
             bubble.setText("CP");
             bubble.setTextSize(20);
+            bubble.setTypeface(null, android.graphics.Typeface.BOLD);
             bubble.setTextColor(0xffffffff);
             bubble.setGravity(Gravity.CENTER);
-            bubble.setBackgroundColor(0xcc1565c0);
-            bubble.setAlpha(.6f);
+            bubble.setBackgroundColor(0xff1565c0);
+            bubble.setAlpha(alphaPercent() / 100f);
             int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
             int w = getResources().getDisplayMetrics().widthPixels;
             int h = getResources().getDisplayMetrics().heightPixels;
-            bubbleParams = new WindowManager.LayoutParams(dp(64), dp(64), type,
+            bubbleParams = new WindowManager.LayoutParams(dp(BUBBLE_DP), dp(BUBBLE_DP), type,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
             bubbleParams.gravity = Gravity.TOP | Gravity.LEFT;
-            bubbleParams.x = getSharedPreferences("ui", 0).getInt("x", dp(12));
-            bubbleParams.y = getSharedPreferences("ui", 0).getInt("y", dp(110));
-            bubbleParams.x = Math.max(0, Math.min(bubbleParams.x, w-dp(64)));
-            bubbleParams.y = Math.max(0, Math.min(bubbleParams.y, h-dp(64)));
+            bubbleParams.x = getSharedPreferences(PREFS, 0).getInt("x", dp(12));
+            bubbleParams.y = getSharedPreferences(PREFS, 0).getInt("y", dp(110));
+            clampPosition(w, h);
             bubble.setOnTouchListener(new View.OnTouchListener() {
-                float sx, sy; int ox, oy; boolean moved;
+                float sx, sy;
+                int ox, oy;
+                boolean moved;
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                        sx=e.getRawX(); sy=e.getRawY(); ox=bubbleParams.x; oy=bubbleParams.y; moved=false; bubble.setAlpha(1f); return true;
+                        sx = e.getRawX(); sy = e.getRawY();
+                        ox = bubbleParams.x; oy = bubbleParams.y; moved = false;
+                        bubble.setAlpha(1f);
+                        return true;
                     }
                     if (e.getAction() == MotionEvent.ACTION_MOVE) {
-                        int dx=(int)(e.getRawX()-sx), dy=(int)(e.getRawY()-sy);
-                        if (Math.abs(dx)+Math.abs(dy)>dp(8)) moved=true;
+                        float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
+                        if (Math.sqrt(dx*dx + dy*dy) > dp(8)) moved = true;
                         if (moved) {
-                            bubbleParams.x=Math.max(0,Math.min(ox+dx,getResources().getDisplayMetrics().widthPixels-dp(64)));
-                            bubbleParams.y=Math.max(0,Math.min(oy+dy,getResources().getDisplayMetrics().heightPixels-dp(64)));
-                            try { windowManager.updateViewLayout(bubble,bubbleParams); } catch(Exception ignored) {}
+                            bubbleParams.x = ox + (int)dx;
+                            bubbleParams.y = oy + (int)dy;
+                            clampPosition(getResources().getDisplayMetrics().widthPixels,
+                                    getResources().getDisplayMetrics().heightPixels);
+                            try { windowManager.updateViewLayout(bubble, bubbleParams); } catch (Exception ignored) {}
                         }
                         return true;
                     }
-                    if (e.getAction() == MotionEvent.ACTION_UP) {
-                        bubble.setAlpha(.6f);
-                        if (moved) getSharedPreferences("ui",0).edit().putInt("x",bubbleParams.x).putInt("y",bubbleParams.y).apply();
-                        else {
+                    if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                        bubble.setAlpha(alphaPercent() / 100f);
+                        if (moved) {
+                            getSharedPreferences(PREFS, 0).edit().putInt("x", bubbleParams.x).putInt("y", bubbleParams.y).apply();
+                        } else if (e.getAction() == MotionEvent.ACTION_UP) {
                             Intent open = new Intent(AssistantService.this, MainActivity.class);
                             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                             startActivity(open);
@@ -199,7 +216,18 @@ public class AssistantService extends Service {
                 }
             });
             windowManager.addView(bubble, bubbleParams);
-        } catch (Exception e) { log("overlay_error," + e); }
+        } catch (Exception e) {
+            bubble = null;
+            log("overlay_error," + e);
+        }
+    }
+
+    private void clampPosition(int width, int height) {
+        if (bubbleParams == null) return;
+        int maxX = Math.max(0, width - dp(BUBBLE_DP));
+        int maxY = Math.max(0, height - dp(BUBBLE_DP));
+        bubbleParams.x = Math.max(0, Math.min(bubbleParams.x, maxX));
+        bubbleParams.y = Math.max(0, Math.min(bubbleParams.y, maxY));
     }
 
     private int dp(int n) { return (int)(n*getResources().getDisplayMetrics().density+.5f); }
@@ -213,9 +241,13 @@ public class AssistantService extends Service {
             } else if (ACTION_SHOW_BUBBLE.equals(action)) {
                 showBubbleIfAllowed();
             } else if (ACTION_RESET_BUBBLE.equals(action)) {
-                getSharedPreferences("ui", 0).edit().clear().apply();
+                getSharedPreferences(PREFS, 0).edit().remove("x").remove("y").apply();
                 removeBubble();
                 showBubbleIfAllowed();
+            } else if (ACTION_SET_ALPHA.equals(action)) {
+                int value = Math.max(60, Math.min(80, intent.getIntExtra(EXTRA_ALPHA, 60)));
+                getSharedPreferences(PREFS, 0).edit().putInt(KEY_ALPHA, value).apply();
+                if (bubble != null) bubble.setAlpha(value / 100f);
             }
         }
         return START_STICKY;
@@ -225,6 +257,7 @@ public class AssistantService extends Service {
         try { if (bubble != null && windowManager != null) windowManager.removeView(bubble); }
         catch (Exception ignored) {}
         bubble = null;
+        bubbleParams = null;
     }
 
     @Override public void onDestroy() {

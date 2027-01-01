@@ -1,18 +1,217 @@
 package com.autokit.assistant;
-import android.app.*;import android.content.*;import android.graphics.PixelFormat;import android.location.*;import android.os.*;import android.view.*;import android.widget.*;import java.io.*;
-public class AssistantService extends Service implements LocationListener{
- WindowManager wm;TextView bubble;LocationManager lm;WindowManager.LayoutParams lp;BroadcastReceiver receiver;
- int d(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
- void log(String s){try{File f=new File(getExternalFilesDir(null),"assistant.log");FileWriter w=new FileWriter(f,true);w.write(System.currentTimeMillis()+","+s+"\n");w.close();}catch(Exception e){}}
- public void onCreate(){super.onCreate();startForeground(7,makeNotification());wm=(WindowManager)getSystemService(WINDOW_SERVICE);showBubble();startLocation();receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){removeBubble();}};registerReceiver(receiver,new IntentFilter("com.autokit.assistant.HIDE"));log("service_started");}
- Notification makeNotification(){if(Build.VERSION.SDK_INT>=26){NotificationManager n=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);n.createNotificationChannel(new NotificationChannel("assist","CarPlay 辅助工具",NotificationManager.IMPORTANCE_LOW));}Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"assist"):new Notification.Builder(this);return b.setContentTitle("CarPlay 辅助工具").setContentText("后台服务运行中").setSmallIcon(android.R.drawable.ic_menu_mylocation).build();}
- void showBubble(){bubble=new TextView(this);bubble.setText("A");bubble.setTextSize(25);bubble.setTextColor(-1);bubble.setGravity(17);bubble.setBackgroundColor(0xcc1565c0);bubble.setAlpha(.6f);int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;lp=new WindowManager.LayoutParams(d(64),d(64),type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);lp.gravity=Gravity.TOP|Gravity.LEFT;android.content.SharedPreferences p=getSharedPreferences("ui",0);lp.x=p.getInt("x",d(12));lp.y=p.getInt("y",d(100));clamp();
- bubble.setOnTouchListener(new View.OnTouchListener(){float sx,sy;int ox,oy;boolean moved;public boolean onTouch(View v,android.view.MotionEvent e){if(e.getAction()==0){sx=e.getRawX();sy=e.getRawY();ox=lp.x;oy=lp.y;moved=false;bubble.setAlpha(1);return true;}if(e.getAction()==2){int dx=(int)(e.getRawX()-sx),dy=(int)(e.getRawY()-sy);if(Math.abs(dx)+Math.abs(dy)>d(8))moved=true;if(moved){lp.x=ox+dx;lp.y=oy+dy;clamp();wm.updateViewLayout(bubble,lp);}return true;}if(e.getAction()==1){bubble.setAlpha(.6f);if(moved)getSharedPreferences("ui",0).edit().putInt("x",lp.x).putInt("y",lp.y).apply();else menu();return true;}return true;}});try{wm.addView(bubble,lp);}catch(Exception e){log("overlay_failed:"+e);}}
- void clamp(){int w=getResources().getDisplayMetrics().widthPixels,h=getResources().getDisplayMetrics().heightPixels;lp.x=Math.max(0,Math.min(lp.x,w-d(64)));lp.y=Math.max(0,Math.min(lp.y,h-d(64)));}
- void menu(){new AlertDialog.Builder(new android.view.ContextThemeWrapper(this,android.R.style.Theme_Material_Light_Dialog_Alert)).setItems(new String[]{"返回 AutoKit","CarPlay 辅助工具页面","紧急隐藏悬浮按钮"},(a,n)->{if(n==0){Intent i=getPackageManager().getLaunchIntentForPackage("cn.manstep.phonemirrorBox");if(i!=null){i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}}else if(n==1){Intent i=new Intent(this,MainActivity.class);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}else removeBubble();}).show();}
- void removeBubble(){try{if(bubble!=null)wm.removeView(bubble);}catch(Exception e){}bubble=null;log("bubble_hidden");}
- void startLocation(){lm=(LocationManager)getSystemService(LOCATION_SERVICE);try{if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==0)lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0,this);else log("location_permission_missing");}catch(Exception e){log("location_error:"+e);}}
- public void onLocationChanged(Location l){log("fix provider="+l.getProvider()+" accuracy="+(l.hasAccuracy()?l.getAccuracy():"NA")+" lat="+l.getLatitude()+" lon="+l.getLongitude());}
- public void onProviderDisabled(String p){log("provider_disabled "+p);}public void onProviderEnabled(String p){log("provider_enabled "+p);}public void onStatusChanged(String p,int s,Bundle b){}
- public int onStartCommand(Intent i,int f,int id){return START_STICKY;}public void onDestroy(){try{unregisterReceiver(receiver);}catch(Exception e){}try{if(lm!=null)lm.removeUpdates(this);}catch(Exception e){}removeBubble();log("service_stopped");super.onDestroy();}public IBinder onBind(Intent i){return null;}
+
+import android.app.*;
+import android.content.*;
+import android.graphics.PixelFormat;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.Locale;
+
+public class AssistantService extends Service {
+    public static final String ACTION_STATUS = "com.autokit.assistant.STATUS";
+    private static final int NOTIFICATION_ID = 7002;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TurnByTurnLocationClient client;
+    private WindowManager windowManager;
+    private TextView bubble;
+    private WindowManager.LayoutParams bubbleParams;
+    private BufferedWriter writer;
+    private long lastFixElapsed;
+    private boolean gotFix;
+    private String currentState = "正在连接原车定位服务";
+    private double lastLat, lastLon;
+    private int lastSpeed, lastBearing;
+    private float lastAccuracy;
+
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            if (gotFix) {
+                long age = SystemClock.elapsedRealtime() - lastFixElapsed;
+                if (age > 5000) setState("定位中断：超过5秒未收到新数据");
+                else if (age > 3000) setState("定位更新变慢：超过3秒未收到新数据");
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        startForeground(NOTIFICATION_ID, makeNotification("正在连接原车青干定位服务"));
+        openLog();
+        client = new TurnByTurnLocationClient(getApplicationContext(), new TurnByTurnLocationClient.Listener() {
+            @Override public void onStatus(String message) {
+                handler.post(() -> setState(message));
+            }
+            @Override public void onLocation(long timestamp, int bearing, int speed,
+                    double longitude, double latitude, double rawLatitude, double rawLongitude,
+                    double altitude, float accuracy, String extra) {
+                handler.post(() -> acceptLocation(timestamp, bearing, speed, longitude, latitude,
+                        rawLatitude, rawLongitude, altitude, accuracy, extra));
+            }
+        });
+        client.connect();
+        windowManager = (WindowManager)getSystemService(WINDOW_SERVICE);
+        showBubbleIfAllowed();
+        handler.postDelayed(watchdog, 1000);
+        log("service_started");
+    }
+
+    private Notification makeNotification(String text) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new NotificationChannel("carplay_assistant", "CarPlay 辅助工具", NotificationManager.IMPORTANCE_LOW));
+        }
+        Intent open = new Intent(this, MainActivity.class);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= 0x04000000;
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open, flags);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, "carplay_assistant") : new Notification.Builder(this);
+        return b.setContentTitle("CarPlay 辅助工具").setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentIntent(pi).setOngoing(true).build();
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(NOTIFICATION_ID, makeNotification(text));
+    }
+
+    private void acceptLocation(long timestamp, int bearing, int speed, double longitude, double latitude,
+            double rawLatitude, double rawLongitude, double altitude, float accuracy, String extra) {
+        gotFix = true;
+        lastFixElapsed = SystemClock.elapsedRealtime();
+        lastLat = latitude; lastLon = longitude; lastSpeed = speed; lastBearing = bearing; lastAccuracy = accuracy;
+        setState("原车定位数据接收中");
+        String line = String.format(Locale.US,
+                "%d,%d,%.10f,%.10f,%.10f,%.10f,%.6f,%d,%d,%.6f,%s",
+                System.currentTimeMillis(), timestamp, latitude, longitude, rawLongitude, rawLatitude,
+                accuracy, speed, bearing, altitude, quote(extra == null ? "" : extra));
+        try { if (writer != null) { writer.write(line); writer.newLine(); writer.flush(); } }
+        catch (Exception e) { setState("定位记录写入失败：" + e.getMessage()); }
+        Intent i = new Intent(ACTION_STATUS);
+        i.setPackage(getPackageName());
+        i.putExtra("state", currentState);
+        i.putExtra("latitude", latitude); i.putExtra("longitude", longitude);
+        i.putExtra("speed_raw", speed); i.putExtra("bearing_raw", bearing);
+        i.putExtra("accuracy_raw", accuracy); i.putExtra("fresh", true);
+        sendBroadcast(i);
+        updateNotification("青干定位已接收 · 速度原始值 " + speed + " · 方向 " + bearing + "°");
+        log("fix," + timestamp + "," + latitude + "," + longitude + "," + speed + "," + bearing);
+    }
+
+    private String quote(String s) { return "\"" + s.replace("\"", "\"\"") + "\""; }
+
+    private void openLog() {
+        try {
+            File dir = getExternalFilesDir(null);
+            if (dir == null) dir = getFilesDir();
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, "carplay_assistant_location.csv");
+            boolean header = !f.exists() || f.length() == 0;
+            writer = new BufferedWriter(new FileWriter(f, true));
+            if (header) {
+                writer.write("system_receive_time_ms,source_timestamp_raw,latitude,longitude,raw_longitude,raw_latitude,accuracy_raw,speed_raw,bearing_raw,altitude_raw,guide_state");
+                writer.newLine(); writer.flush();
+            }
+        } catch (Exception e) { setState("无法创建定位记录：" + e.getMessage()); }
+    }
+
+    private void log(String s) {
+        try {
+            File dir = getExternalFilesDir(null);
+            if (dir == null) dir = getFilesDir();
+            File f = new File(dir, "assistant_events.log");
+            FileWriter w = new FileWriter(f, true);
+            w.write(System.currentTimeMillis() + "," + s + "\n");
+            w.close();
+        } catch (Exception ignored) {}
+    }
+
+    private void setState(String s) {
+        currentState = s;
+        Intent i = new Intent(ACTION_STATUS);
+        i.setPackage(getPackageName());
+        i.putExtra("state", s);
+        i.putExtra("latitude", lastLat); i.putExtra("longitude", lastLon);
+        i.putExtra("speed_raw", lastSpeed); i.putExtra("bearing_raw", lastBearing);
+        i.putExtra("accuracy_raw", lastAccuracy); i.putExtra("fresh", gotFix && SystemClock.elapsedRealtime()-lastFixElapsed <= 5000);
+        sendBroadcast(i);
+        updateNotification(s);
+        if (bubble != null && gotFix) bubble.setText("定位");
+    }
+
+    private void showBubbleIfAllowed() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            setState("后台定位服务已启动；请授予悬浮窗权限以显示悬浮按钮");
+            return;
+        }
+        try {
+            bubble = new TextView(this);
+            bubble.setText("CP");
+            bubble.setTextSize(20);
+            bubble.setTextColor(0xffffffff);
+            bubble.setGravity(Gravity.CENTER);
+            bubble.setBackgroundColor(0xcc1565c0);
+            bubble.setAlpha(.6f);
+            int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
+            int w = getResources().getDisplayMetrics().widthPixels;
+            int h = getResources().getDisplayMetrics().heightPixels;
+            bubbleParams = new WindowManager.LayoutParams(dp(64), dp(64), type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+            bubbleParams.gravity = Gravity.TOP | Gravity.LEFT;
+            bubbleParams.x = getSharedPreferences("ui", 0).getInt("x", dp(12));
+            bubbleParams.y = getSharedPreferences("ui", 0).getInt("y", dp(110));
+            bubbleParams.x = Math.max(0, Math.min(bubbleParams.x, w-dp(64)));
+            bubbleParams.y = Math.max(0, Math.min(bubbleParams.y, h-dp(64)));
+            bubble.setOnTouchListener(new View.OnTouchListener() {
+                float sx, sy; int ox, oy; boolean moved;
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                        sx=e.getRawX(); sy=e.getRawY(); ox=bubbleParams.x; oy=bubbleParams.y; moved=false; bubble.setAlpha(1f); return true;
+                    }
+                    if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                        int dx=(int)(e.getRawX()-sx), dy=(int)(e.getRawY()-sy);
+                        if (Math.abs(dx)+Math.abs(dy)>dp(8)) moved=true;
+                        if (moved) {
+                            bubbleParams.x=Math.max(0,Math.min(ox+dx,getResources().getDisplayMetrics().widthPixels-dp(64)));
+                            bubbleParams.y=Math.max(0,Math.min(oy+dy,getResources().getDisplayMetrics().heightPixels-dp(64)));
+                            try { windowManager.updateViewLayout(bubble,bubbleParams); } catch(Exception ignored) {}
+                        }
+                        return true;
+                    }
+                    if (e.getAction() == MotionEvent.ACTION_UP) {
+                        bubble.setAlpha(.6f);
+                        if (moved) getSharedPreferences("ui",0).edit().putInt("x",bubbleParams.x).putInt("y",bubbleParams.y).apply();
+                        else {
+                            Intent open = new Intent(AssistantService.this, MainActivity.class);
+                            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                            startActivity(open);
+                        }
+                        return true;
+                    }
+                    return true;
+                }
+            });
+            windowManager.addView(bubble, bubbleParams);
+        } catch (Exception e) { log("overlay_error," + e); }
+    }
+
+    private int dp(int n) { return (int)(n*getResources().getDisplayMetrics().density+.5f); }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_STICKY; }
+
+    @Override public void onDestroy() {
+        handler.removeCallbacks(watchdog);
+        if (client != null) { client.disconnect(); client = null; }
+        try { if (writer != null) { writer.flush(); writer.close(); } } catch(Exception ignored) {}
+        try { if (bubble != null && windowManager != null) windowManager.removeView(bubble); } catch(Exception ignored) {}
+        bubble = null;
+        log("service_stopped");
+        stopForeground(true);
+        super.onDestroy();
+    }
+    @Override public IBinder onBind(Intent intent) { return null; }
 }

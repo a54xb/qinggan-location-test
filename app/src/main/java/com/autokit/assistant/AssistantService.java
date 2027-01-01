@@ -18,7 +18,7 @@ public class AssistantService extends Service {
     public static final String ACTION_SET_ALPHA = "com.autokit.assistant.SET_ALPHA";
     public static final String EXTRA_ALPHA = "alpha";
     private static final int NOTIFICATION_ID = 7002;
-    private static final int BUBBLE_DP = 64; // 32dp 原始基准的两倍
+    private static final int BUBBLE_DP = 128; // 原 V0.2.1 的 64dp 尺寸放大一倍
     private static final String PREFS = "ui";
     private static final String KEY_ALPHA = "alpha_percent";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -163,11 +163,14 @@ public class AssistantService extends Service {
         try {
             bubble = new TextView(this);
             bubble.setText("CP");
-            bubble.setTextSize(20);
+            bubble.setTextSize(30);
             bubble.setTypeface(null, android.graphics.Typeface.BOLD);
             bubble.setTextColor(0xffffffff);
             bubble.setGravity(Gravity.CENTER);
-            bubble.setBackgroundColor(0xff1565c0);
+            android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+            shape.setColor(0xff1565c0);
+            shape.setCornerRadius(dp(BUBBLE_DP));
+            bubble.setBackground(shape);
             bubble.setAlpha(alphaPercent() / 100f);
             int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
             int w = getResources().getDisplayMetrics().widthPixels;

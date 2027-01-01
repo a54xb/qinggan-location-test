@@ -12,6 +12,9 @@ import java.util.Locale;
 
 public class AssistantService extends Service {
     public static final String ACTION_STATUS = "com.autokit.assistant.STATUS";
+    public static final String ACTION_HIDE_BUBBLE = "com.autokit.assistant.HIDE_BUBBLE";
+    public static final String ACTION_SHOW_BUBBLE = "com.autokit.assistant.SHOW_BUBBLE";
+    public static final String ACTION_RESET_BUBBLE = "com.autokit.assistant.RESET_BUBBLE";
     private static final int NOTIFICATION_ID = 7002;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TurnByTurnLocationClient client;
@@ -201,14 +204,34 @@ public class AssistantService extends Service {
 
     private int dp(int n) { return (int)(n*getResources().getDisplayMetrics().density+.5f); }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_STICKY; }
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && intent.getAction() != null) {
+            String action = intent.getAction();
+            if (ACTION_HIDE_BUBBLE.equals(action)) {
+                removeBubble();
+                setState("定位监测继续运行；悬浮按钮已隐藏");
+            } else if (ACTION_SHOW_BUBBLE.equals(action)) {
+                showBubbleIfAllowed();
+            } else if (ACTION_RESET_BUBBLE.equals(action)) {
+                getSharedPreferences("ui", 0).edit().clear().apply();
+                removeBubble();
+                showBubbleIfAllowed();
+            }
+        }
+        return START_STICKY;
+    }
+
+    private void removeBubble() {
+        try { if (bubble != null && windowManager != null) windowManager.removeView(bubble); }
+        catch (Exception ignored) {}
+        bubble = null;
+    }
 
     @Override public void onDestroy() {
         handler.removeCallbacks(watchdog);
         if (client != null) { client.disconnect(); client = null; }
         try { if (writer != null) { writer.flush(); writer.close(); } } catch(Exception ignored) {}
-        try { if (bubble != null && windowManager != null) windowManager.removeView(bubble); } catch(Exception ignored) {}
-        bubble = null;
+        removeBubble();
         log("service_stopped");
         stopForeground(true);
         super.onDestroy();

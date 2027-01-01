@@ -1,1 +1,2 @@
 Trigger CarPlay Assistant 0.4.0 APK build.
+Build revision 2.

@@ -22,7 +22,7 @@ public final class TurnByTurnLocationClient {
         void onStatus(String message);
         void onLocation(long timestamp, int bearing, int speed,
                 double longitude, double latitude,
-                double rawLatitude, double rawLongitude,
+                double rawLongitude, double rawLatitude,
                 double altitude, float accuracy, String extra);
     }
 

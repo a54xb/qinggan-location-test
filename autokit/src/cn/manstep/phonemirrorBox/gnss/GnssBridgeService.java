@@ -22,6 +22,7 @@ public final class GnssBridgeService extends Service {
     private static final Charset ASCII = Charset.forName("US-ASCII");
     private TurnByTurnLocationClient client;
     private BufferedWriter logWriter;
+    private BufferedWriter eventWriter;
     private long previousElapsed = -1L;
     private double previousLat;
     private double previousLon;
@@ -252,10 +253,12 @@ public final class GnssBridgeService extends Service {
             boolean header = !file.exists() || file.length() == 0L;
             logWriter = new BufferedWriter(new FileWriter(file, true));
             if (header) {
-                logWriter.write("receive_time_ms,source_timestamp,latitude_gcj02,longitude_gcj02,raw_latitude_wgs84,raw_longitude_wgs84,accuracy_raw,speed_raw,bearing_raw,altitude_raw,distance_m,speed_derived_mps,nmea_sent,send_ok,extra");
+                logWriter.write("receive_time_ms,source_timestamp,latitude_gcj02,longitude_gcj02,raw_latitude_wgs84,raw_longitude_wgs84,accuracy_raw,speed_raw,bearing_raw,altitude_raw,distance_m,speed_derived_mps,nmea_payload,autokit_usb_write_ok,extra");
                 logWriter.newLine();
                 logWriter.flush();
             }
+            File eventFile = new File(dir, "autokit_gnss_events.log");
+            eventWriter = new BufferedWriter(new FileWriter(eventFile, true));
         } catch (Exception e) {
             Log.e(TAG, "无法创建 GNSS 日志", e);
         }
@@ -270,7 +273,7 @@ public final class GnssBridgeService extends Service {
                 System.currentTimeMillis(), timestamp, latitude, longitude, rawLatitude, rawLongitude,
                 accuracy, speedRaw, bearing, altitude, distance, derivedSpeed,
                 csv(nmea), sent, csv(extra == null ? "" : extra));
-        writeEvent(line);
+        writeFixLine(line);
     }
 
     private String csv(String value) {
@@ -278,7 +281,7 @@ public final class GnssBridgeService extends Service {
         return "\"" + value.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\"";
     }
 
-    private void writeEvent(String line) {
+    private void writeFixLine(String line) {
         try {
             if (logWriter != null) {
                 logWriter.write(line);
@@ -286,7 +289,19 @@ public final class GnssBridgeService extends Service {
                 logWriter.flush();
             }
         } catch (Exception e) {
-            Log.e(TAG, "GNSS 日志写入失败", e);
+            Log.e(TAG, "GNSS 定位 CSV 写入失败", e);
+        }
+    }
+
+    private void writeEvent(String line) {
+        try {
+            if (eventWriter != null) {
+                eventWriter.write(System.currentTimeMillis() + "," + csv(line));
+                eventWriter.newLine();
+                eventWriter.flush();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "GNSS 事件日志写入失败", e);
         }
     }
 
@@ -301,6 +316,11 @@ public final class GnssBridgeService extends Service {
                 logWriter.flush();
                 logWriter.close();
                 logWriter = null;
+            }
+            if (eventWriter != null) {
+                eventWriter.flush();
+                eventWriter.close();
+                eventWriter = null;
             }
         } catch (Exception ignored) {
         }

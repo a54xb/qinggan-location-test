@@ -1,0 +1,100 @@
+name: Build AutoKit ARM GNSS test APK
+
+on:
+  push:
+    branches:
+      - autokit-gnss-prototype
+    paths:
+      - "autokit/**"
+      - ".github/workflows/build-autokit-arm-gnss.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Fetch AutoKit reverse-engineering source
+        run: |
+          git clone --depth 1 https://github.com/lvalen91/CPC200-CCPA_resources.git /tmp/cpc200
+          python3 autokit/patch.py \
+            /tmp/cpc200/carlinkit/autokit/reconstruction/rework \
+            /tmp/autokit-work
+
+      - name: Download Apktool 3.0.1
+        run: |
+          curl -fsSL \
+            https://github.com/iBotPeaches/Apktool/releases/download/v3.0.1/apktool_3.0.1.jar \
+            -o /tmp/apktool.jar
+
+      - name: Rebuild original ARM AutoKit resources and DEX
+        run: |
+          java -jar /tmp/apktool.jar b /tmp/autokit-work -o /tmp/AutoKit-unsigned.apk
+          test -s /tmp/AutoKit-unsigned.apk
+
+      - name: Compile GNSS and floating-choice additions
+        run: |
+          mkdir -p /tmp/autokit-classes /tmp/autokit-dex
+          find autokit/src -name '*.java' -print0 | xargs -0 javac \
+            -source 8 -target 8 \
+            -bootclasspath "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -d /tmp/autokit-classes
+          mapfile -t CLASS_FILES < <(find /tmp/autokit-classes -name '*.class')
+          "$ANDROID_HOME/build-tools/35.0.0/d8" \
+            --min-api 23 \
+            --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --output /tmp/autokit-dex \
+            "${CLASS_FILES[@]}"
+          test -s /tmp/autokit-dex/classes.dex
+          cp /tmp/autokit-dex/classes.dex /tmp/classes3.dex
+          cd /tmp
+          zip -0 -q /tmp/AutoKit-unsigned.apk classes3.dex
+
+      - name: Verify package contents and ARM32 libraries
+        run: |
+          unzip -l /tmp/AutoKit-unsigned.apk | grep -E 'classes(2|3)?\.dex|lib/armeabi/lib(connection|tools2\.1|htlog|dtmf)\.so'
+          unzip -p /tmp/AutoKit-unsigned.apk AndroidManifest.xml >/dev/null
+
+      - name: Align and sign test APK
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 \
+            /tmp/AutoKit-unsigned.apk /tmp/AutoKit-aligned.apk
+          keytool -genkeypair -v \
+            -keystore /tmp/autokit-test.keystore \
+            -storepass android -alias autokit-test -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=AutoKit GNSS Test,O=OpenAI,C=US"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks /tmp/autokit-test.keystore \
+            --ks-key-alias autokit-test \
+            --ks-pass pass:android --key-pass pass:android \
+            --out /tmp/AutoKit-GNSS-Test.apk /tmp/AutoKit-aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose /tmp/AutoKit-GNSS-Test.apk
+          sha256sum /tmp/AutoKit-GNSS-Test.apk
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoKit-ARM-GNSS-Test
+          path: /tmp/AutoKit-GNSS-Test.apk
+          if-no-files-found: error
+          retention-days: 30

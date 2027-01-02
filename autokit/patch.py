@@ -43,7 +43,8 @@ def replace_once(path, old, new, description):
 
 def append_method(path, method, description):
     text = path.read_text(encoding="utf-8")
-    if method.splitlines()[0] in text:
+    signature = next((line.strip() for line in method.splitlines() if line.strip()), "")
+    if signature and signature in text:
         raise SystemExit(f"{description}: method already present in {path}")
     marker = ".end class"
     if marker not in text:

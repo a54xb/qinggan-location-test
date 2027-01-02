@@ -182,7 +182,7 @@ float_smali.write_text(float_text, encoding="utf-8")
 ball_timer = out / "smali" / "cn" / "manstep" / "phonemirrorBox" / "floatwindow" / "FloatWindowService$g.smali"
 timer_text = ball_timer.read_text(encoding="utf-8")
 timer_pattern = re.compile(
-    r"(:cond_f\\s+(?:\\.line \\d+\\s+)?)(    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService\\$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;)"
+    r"(:cond_f\s+(?:\.line \d+\s+)?)(    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService\$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;)"
 )
 timer_insert = (
     "    invoke-static {}, Lcn/manstep/phonemirrorBox/gnss/QuickChoiceActivity;->isOpen()Z\\n"

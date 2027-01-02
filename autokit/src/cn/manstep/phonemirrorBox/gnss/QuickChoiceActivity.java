@@ -22,11 +22,6 @@ public final class QuickChoiceActivity extends Activity {
     private static volatile boolean open;
 
     public static boolean isOpen() { return open; }
-    private static volatile boolean open;
-
-    public static boolean isOpen() {
-        return open;
-    }
 
     public static void launch(Context context) {
         open = true;

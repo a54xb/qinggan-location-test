@@ -116,7 +116,7 @@ public final class QuickChoiceActivity extends Activity {
     }
 
     private static void hideSmallBall(Context context) {
-        invokeFloatWindowManager(context, "m");
+        invokeFloatWindowManager(context, "j");
     }
 
     private static void showSmallBall(Context context) {

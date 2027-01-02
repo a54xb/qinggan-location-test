@@ -46,10 +46,7 @@ def append_method(path, method, description):
     signature = next((line.strip() for line in method.splitlines() if line.strip()), "")
     if signature and signature in text:
         raise SystemExit(f"{description}: method already present in {path}")
-    marker = ".end class"
-    if marker not in text:
-        raise SystemExit(f"{description}: missing .end class in {path}")
-    path.write_text(text.replace(marker, method.rstrip() + "\n\n" + marker, 1), encoding="utf-8")
+    path.write_text(text.rstrip() + "\n\n" + method.strip() + "\n", encoding="utf-8")
 
 # Remove only the Jiagu attachBaseContext bootstrap; keep AutoKit's real ARM native libraries.
 app_smali = out / "smali" / "cn" / "manstep" / "phonemirrorBox" / "MyApplication.smali"
@@ -178,7 +175,7 @@ clamp_method = """
 """
 if ".method private n()V" in float_text:
     raise SystemExit("floating ball clamp method already exists")
-float_text = float_text.replace(".end class", clamp_method.rstrip() + "\n\n.end class", 1)
+float_text = float_text.rstrip() + "\n\n" + clamp_method.strip() + "\n"
 float_smali.write_text(float_text, encoding="utf-8")
 
 # Prevent AutoKit's position refresh from snapping the button to the right edge.

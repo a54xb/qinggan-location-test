@@ -213,7 +213,7 @@ public final class GnssBridgeService extends Service {
                 return secondsAsMillis;
             }
         }
-        return now;
+        return -1L;
     }
 
     private boolean finite(double value) {

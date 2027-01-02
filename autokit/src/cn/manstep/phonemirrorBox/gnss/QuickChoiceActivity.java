@@ -19,13 +19,21 @@ import android.widget.TextView;
 import java.lang.reflect.Method;
 
 public final class QuickChoiceActivity extends Activity {
+    private static volatile boolean open;
+
+    public static boolean isOpen() {
+        return open;
+    }
+
     public static void launch(Context context) {
+        open = true;
         hideSmallBall(context);
         try {
             Intent intent = new Intent(context, QuickChoiceActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             context.startActivity(intent);
         } catch (Exception e) {
+            open = false;
             showSmallBall(context);
         }
     }
@@ -102,6 +110,7 @@ public final class QuickChoiceActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        open = false;
         showSmallBall(this);
         super.onDestroy();
     }

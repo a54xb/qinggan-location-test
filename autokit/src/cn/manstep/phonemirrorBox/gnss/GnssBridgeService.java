@@ -80,6 +80,11 @@ public final class GnssBridgeService extends Service {
             writeEvent("invalid_raw_coordinate," + timestamp);
             return;
         }
+        if (Float.isNaN(accuracy) || Float.isInfinite(accuracy) ||
+                accuracy <= 0.0f || accuracy > 100.0f) {
+            writeEvent("invalid_accuracy," + timestamp + "," + accuracy);
+            return;
+        }
         if (timestamp != 0L && timestamp == lastSourceTimestamp) return;
         lastSourceTimestamp = timestamp;
 
@@ -192,13 +197,18 @@ public final class GnssBridgeService extends Service {
     }
 
     private long toEpochMillis(long sourceTimestamp) {
-        if (sourceTimestamp >= 946684800000L && sourceTimestamp <= 4102444800000L) {
+        long now = System.currentTimeMillis();
+        long yearWindow = 31536000000L;
+        if (sourceTimestamp >= now - yearWindow && sourceTimestamp <= now + yearWindow) {
             return sourceTimestamp;
         }
-        if (sourceTimestamp >= 946684800L && sourceTimestamp <= 4102444800L) {
-            return sourceTimestamp * 1000L;
+        if (sourceTimestamp >= 1600000000L && sourceTimestamp <= 4102444800L) {
+            long secondsAsMillis = sourceTimestamp * 1000L;
+            if (secondsAsMillis >= now - yearWindow && secondsAsMillis <= now + yearWindow) {
+                return secondsAsMillis;
+            }
         }
-        return System.currentTimeMillis();
+        return now;
     }
 
     private boolean finite(double value) {

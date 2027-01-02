@@ -13,9 +13,7 @@ import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.Charset;
-import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
@@ -30,8 +28,7 @@ public final class GnssBridgeService extends Service {
     private boolean havePrevious;
     private long lastSourceTimestamp = Long.MIN_VALUE;
     private long lastSendErrorLog;
-    private double lastDerivedSpeed;
-    private double lastCourse;
+    private double lastCourse = Double.NaN;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -96,8 +93,7 @@ public final class GnssBridgeService extends Service {
             distance = distanceMeters(previousLat, previousLon, rawLatitude, rawLongitude);
             if (dt >= 0.25 && dt <= 5.0 && distance >= 0.0 && distance <= 200.0) {
                 derivedSpeed = distance < 0.7 ? 0.0 : distance / dt;
-                if (derivedSpeed <= 80.0) lastDerivedSpeed = derivedSpeed;
-                else derivedSpeed = Double.NaN;
+                if (derivedSpeed > 80.0) derivedSpeed = Double.NaN;
             }
             if (distance > 1.0 && distance <= 200.0) {
                 derivedCourse = bearingDegrees(previousLat, previousLon, rawLatitude, rawLongitude);
@@ -109,11 +105,7 @@ public final class GnssBridgeService extends Service {
         previousElapsed = elapsed;
         havePrevious = true;
 
-        if (!Double.isNaN(derivedSpeed)) lastDerivedSpeed = derivedSpeed;
         double speedForNmea = !Double.isNaN(derivedSpeed) ? derivedSpeed : Double.NaN;
-        if (Double.isNaN(speedForNmea) && havePrevious && elapsed - previousElapsed < 250L) {
-            speedForNmea = lastDerivedSpeed;
-        }
 
         double courseForNmea;
         if (bearing >= 0 && bearing <= 359) {
@@ -172,13 +164,13 @@ public final class GnssBridgeService extends Service {
         String ew = lon >= 0 ? "E" : "W";
 
         // Do not fabricate altitude, satellite count, or HDOP when the vehicle API does not provide them.
-        String altitudeField = Double.isFinite(altitude) && Math.abs(altitude) > 0.1
+        String altitudeField = finite(altitude) && Math.abs(altitude) > 0.1
                 ? String.format(Locale.US, "%.1f", altitude) : "";
         String ggaBody = "GPGGA," + time + "," + latValue + "," + ns + "," +
                 lonValue + "," + ew + ",1,,," + altitudeField + ",M,,M,,";
-        String speedField = Double.isFinite(speedMps) && speedMps >= 0.0 && speedMps <= 80.0
+        String speedField = finite(speedMps) && speedMps >= 0.0 && speedMps <= 80.0
                 ? String.format(Locale.US, "%.2f", speedMps * 1.943844492) : "";
-        String courseField = Double.isFinite(course) && course >= 0.0 && course < 360.0
+        String courseField = finite(course) && course >= 0.0 && course < 360.0
                 ? String.format(Locale.US, "%.1f", course) : "";
         String rmcBody = "GPRMC," + time + ",A," + latValue + "," + ns + "," +
                 lonValue + "," + ew + "," + speedField + "," + courseField + "," + date + ",,,A";
@@ -209,8 +201,12 @@ public final class GnssBridgeService extends Service {
         return System.currentTimeMillis();
     }
 
+    private boolean finite(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value);
+    }
+
     private boolean validCoordinate(double lat, double lon) {
-        return Double.isFinite(lat) && Double.isFinite(lon) &&
+        return finite(lat) && finite(lon) &&
                 lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
     }
 
@@ -285,6 +281,7 @@ public final class GnssBridgeService extends Service {
     }
 
     @Override public void onDestroy() {
+        writeEvent("service_stopped");
         if (client != null) {
             client.disconnect();
             client = null;
@@ -297,7 +294,6 @@ public final class GnssBridgeService extends Service {
             }
         } catch (Exception ignored) {
         }
-        writeEvent("service_stopped");
         super.onDestroy();
     }
 

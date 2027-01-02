@@ -185,11 +185,11 @@ timer_pattern = re.compile(
     r"(:cond_f\s+(?:\.line \d+\s+)?)(    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService\$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;)"
 )
 timer_insert = (
-    "    invoke-static {}, Lcn/manstep/phonemirrorBox/gnss/QuickChoiceActivity;->isOpen()Z\\n"
-    "    move-result v0\\n"
-    "    if-eqz v0, :cond_gnss_choice_closed\\n"
-    "    return-void\\n"
-    "    :cond_gnss_choice_closed\\n"
+    "    invoke-static {}, Lcn/manstep/phonemirrorBox/gnss/QuickChoiceActivity;->isOpen()Z\n"
+    "    move-result v0\n"
+    "    if-eqz v0, :cond_gnss_choice_closed\n"
+    "    return-void\n"
+    "    :cond_gnss_choice_closed\n"
 )
 timer_text, timer_count = timer_pattern.subn(
     lambda match: match.group(1) + timer_insert + match.group(2),

@@ -180,17 +180,25 @@ float_smali.write_text(float_text, encoding="utf-8")
 
 # Prevent the 500ms AutoKit ball timer from re-showing the ball over the two-choice screen.
 ball_timer = out / "smali" / "cn" / "manstep" / "phonemirrorBox" / "floatwindow" / "FloatWindowService$g.smali"
-replace_once(
-    ball_timer,
-    "    :cond_f\\n    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;",
-    "    :cond_f\\n    invoke-static {}, Lcn/manstep/phonemirrorBox/gnss/QuickChoiceActivity;->isOpen()Z\\n"
+timer_text = ball_timer.read_text(encoding="utf-8")
+timer_pattern = re.compile(
+    r"(:cond_f\\s+(?:\\.line \\d+\\s+)?)(    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService\\$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;)"
+)
+timer_insert = (
+    "    invoke-static {}, Lcn/manstep/phonemirrorBox/gnss/QuickChoiceActivity;->isOpen()Z\\n"
     "    move-result v0\\n"
     "    if-eqz v0, :cond_gnss_choice_closed\\n"
     "    return-void\\n"
     "    :cond_gnss_choice_closed\\n"
-    "    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;",
-    "suppress ball timer while quick-choice screen is open"
 )
+timer_text, timer_count = timer_pattern.subn(
+    lambda match: match.group(1) + timer_insert + match.group(2),
+    timer_text,
+    count=1
+)
+if timer_count != 1:
+    raise SystemExit("suppress ball timer while quick-choice screen is open: target not found")
+ball_timer.write_text(timer_text, encoding="utf-8")
 
 # Prevent AutoKit's position refresh from snapping the button to the right edge.
 manager_float = out / "smali" / "cn" / "manstep" / "phonemirrorBox" / "floatwindow" / "e.smali"

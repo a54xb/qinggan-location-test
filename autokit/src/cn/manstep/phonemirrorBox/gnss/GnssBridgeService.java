@@ -123,6 +123,10 @@ public final class GnssBridgeService extends Service {
         }
 
         long utcMillis = toEpochMillis(timestamp);
+        if (utcMillis < 0L) {
+            writeEvent("timestamp_not_epoch," + timestamp + "; NMEA not sent");
+            return;
+        }
         String nmea = buildNmea(rawLatitude, rawLongitude, altitude, accuracy,
                 speedForNmea, courseForNmea, utcMillis);
         byte[] nmeaBytes = nmea.getBytes(ASCII);

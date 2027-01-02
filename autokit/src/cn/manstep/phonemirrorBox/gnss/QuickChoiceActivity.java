@@ -21,6 +21,9 @@ import java.lang.reflect.Method;
 public final class QuickChoiceActivity extends Activity {
     private static volatile boolean open;
 
+    public static boolean isOpen() { return open; }
+    private static volatile boolean open;
+
     public static boolean isOpen() {
         return open;
     }
@@ -39,6 +42,7 @@ public final class QuickChoiceActivity extends Activity {
     }
 
     @Override protected void onCreate(Bundle state) {
+        open = true;
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);

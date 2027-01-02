@@ -178,6 +178,20 @@ if ".method private n()V" in float_text:
 float_text = float_text.rstrip() + "\n\n" + clamp_method.strip() + "\n"
 float_smali.write_text(float_text, encoding="utf-8")
 
+# Prevent the 500ms AutoKit ball timer from re-showing the ball over the two-choice screen.
+ball_timer = out / "smali" / "cn" / "manstep" / "phonemirrorBox" / "floatwindow" / "FloatWindowService$g.smali"
+replace_once(
+    ball_timer,
+    "    :cond_f\\n    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;",
+    "    :cond_f\\n    invoke-static {}, Lcn/manstep/phonemirrorBox/gnss/QuickChoiceActivity;->isOpen()Z\\n"
+    "    move-result v0\\n"
+    "    if-eqz v0, :cond_gnss_choice_closed\\n"
+    "    return-void\\n"
+    "    :cond_gnss_choice_closed\\n"
+    "    iget-object v0, p0, Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService$g;->b:Lcn/manstep/phonemirrorBox/floatwindow/FloatWindowService;",
+    "suppress ball timer while quick-choice screen is open"
+)
+
 # Prevent AutoKit's position refresh from snapping the button to the right edge.
 manager_float = out / "smali" / "cn" / "manstep" / "phonemirrorBox" / "floatwindow" / "e.smali"
 manager_text = manager_float.read_text(encoding="utf-8")
